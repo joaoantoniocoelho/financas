@@ -1,20 +1,19 @@
 import SwiftUI
-import Charts
 #if os(macOS)
 import AppKit
 #endif
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case summary = "Resumo", expenses = "Gastos", outflows = "Saídas", incomes = "Entradas", investments = "Investimentos", settings = "Configurações"
+    case summary = "resumo", expenses = "gastos", outflows = "saídas", incomes = "entradas", investments = "investimentos", settings = "configurações"
     var id: String { rawValue }
     var icon: String {
         switch self {
-        case .summary: "rectangle.grid.2x2"
+        case .summary: "square.grid.2x2"
         case .expenses: "creditcard"
         case .outflows: "arrow.up.circle"
         case .incomes: "arrow.down.circle"
         case .investments: "chart.line.uptrend.xyaxis"
-        case .settings: "gear"
+        case .settings: "slider.horizontal.3"
         }
     }
 }
@@ -29,9 +28,9 @@ struct ContentView: View {
         root
         .overlay(alignment: NoticeToast.alignment) { NoticeToast() }
         .environment(\.hideAmounts, hideAmounts)
-        .alert("Não consegui concluir isso", isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage=nil } })) {
-            Button("OK") { store.errorMessage=nil }.pointerCursor()
-        } message: { Text(store.errorMessage ?? "Erro desconhecido") }
+        .alert("não consegui concluir isso.", isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage=nil } })) {
+            Button("ok") { store.errorMessage=nil }.pointerCursor()
+        } message: { Text(store.errorMessage ?? "erro desconhecido") }
     }
 
     #if os(iOS)
@@ -39,30 +38,28 @@ struct ContentView: View {
     #else
     private var root: some View {
         NavigationSplitView {
-            VStack(alignment: .leading, spacing: 28) {
-                HStack(spacing: 12) {
-                    BrandMark().frame(width: 42, height: 42)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Finanças").font(.system(size: 24, weight: .semibold, design: .serif))
-                        Text("Seu dinheiro, com clareza.").font(.caption).foregroundStyle(.secondary)
-                    }
+            VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text.titled("finanças").font(AppFont.serif(28)).foregroundStyle(AppBrand.ink)
+                    Text("seu dinheiro, com clareza.").font(AppFont.caption).foregroundStyle(AppBrand.inkMuted)
                 }.padding(.horizontal, 20).padding(.top, 28)
                 List(selection: $section) {
-                    Section("SEU MÊS") {
+                    Section("seu mês") {
                         ForEach(AppSection.allCases.filter { $0 != .settings }) { item in
                             Label(item.rawValue, systemImage: item.icon)
-                                .font(.system(size: 14, weight: .medium))
-                                .padding(.vertical, 9).tag(item)
+                                .font(AppFont.sans(14, .medium))
+                                .padding(.vertical, 6).tag(item)
                         }
                     }
                     Section {
                         Label(AppSection.settings.rawValue, systemImage: AppSection.settings.icon)
-                            .padding(.vertical, 9).tag(AppSection.settings)
+                            .font(AppFont.sans(14, .medium))
+                            .padding(.vertical, 6).tag(AppSection.settings)
                     }
                 }.listStyle(.sidebar).scrollContentBackground(.hidden)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Um mês de cada vez.").font(.system(size: 18, design: .serif))
-                    Text("Eu cuido das contas, você planeja o que vem depois.").font(.caption).foregroundStyle(.secondary)
+                    Text("um mês de cada vez.").font(AppFont.serif(18)).foregroundStyle(AppBrand.ink)
+                    Text("eu cuido das contas, você planeja o que vem depois.").font(AppFont.caption).foregroundStyle(AppBrand.inkMuted)
                 }.padding(22)
             }
             .navigationSplitViewColumnWidth(min: 220, ideal: 240, max: 280)
@@ -74,20 +71,23 @@ struct ContentView: View {
             }
             .id(section)
             .overlay(alignment: .bottomTrailing) {
-                if showingAssistant, let month = store.selectedMonth {
+                if !Features.assistant {
+                    EmptyView()
+                } else if showingAssistant, let month = store.selectedMonth {
                     AIExpenseView(isPresented: $showingAssistant, month: month)
                         .padding(.trailing, 22).padding(.bottom, 22)
                 } else {
                     Button { showingAssistant = true } label: {
-                    Image(systemName: "message.fill")
-                            .font(.system(size: 20, weight: .semibold))
-                            .frame(width: 54, height: 54)
+                        Ichiro(pose: .idle)
+                            .frame(width: 44, height: 44)
+                            .frame(width: 60, height: 60)
+                            .background(AppBrand.tile, in: Circle())
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain).pointerCursor()
-                    .foregroundStyle(AppBrand.forest)
-                    .background(AppBrand.mint, in: Circle())
-                    .shadow(radius: 10, y: 4)
-                    .help("Abrir assistente")
+                    .shadow(color: .black.opacity(0.12), radius: 16, y: 12)
+                    .help("abrir o ichiro")
+                    .accessibilityLabel("abrir o ichiro")
                     .padding(.trailing, 22).padding(.bottom, 22)
                 }
             }
@@ -97,7 +97,7 @@ struct ContentView: View {
     #endif
 }
 
-/// One main screen with the shared brand chrome, used by the Mac detail column and each iOS tab.
+/// One main screen with the shared background, used by the Mac detail column and each iOS tab.
 struct SectionScreen: View {
     let section: AppSection
     var body: some View {
@@ -113,19 +113,28 @@ struct SectionScreen: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { BrandBackground() }
-        .groupBoxStyle(BrandGroupBoxStyle())
         .scrollContentBackground(.hidden)
+    }
+}
+
+extension View {
+    /// The screen's column: full width on the phone, a comfortable reading width in the Mac window.
+    func screenColumn(compact: Bool) -> some View {
+        frame(maxWidth: compact ? .infinity : 760, alignment: .leading)
+            .padding(.horizontal, compact ? 16 : 24)
+            .padding(.vertical, compact ? 8 : 24)
+            .frame(maxWidth: .infinity)
     }
 }
 
 #if os(iOS)
 /// The phone's four destinations. Fixed expenses and one-off outflows share the Gastos tab.
 enum MobileTab: String, CaseIterable, Identifiable {
-    case summary = "Resumo", expenses = "Gastos", incomes = "Entradas", investments = "Investimentos"
+    case summary = "resumo", expenses = "gastos", incomes = "entradas", investments = "investimentos"
     var id: String { rawValue }
     var icon: String {
         switch self {
-        case .summary: "rectangle.grid.2x2"
+        case .summary: "square.grid.2x2"
         case .expenses: "creditcard"
         case .incomes: "arrow.down.circle"
         case .investments: "chart.line.uptrend.xyaxis"
@@ -133,7 +142,7 @@ enum MobileTab: String, CaseIterable, Identifiable {
     }
 }
 
-/// Quick actions offered by the center button and the home screen widget.
+/// Quick actions offered by the add button and the home screen widget.
 private enum QuickAction: String, Identifiable {
     case outflow, income, assistant, recurring, investment
     var id: Self { self }
@@ -151,13 +160,20 @@ final class QuickActionRouter: ObservableObject {
     }
 }
 
-/// iPhone and iPad: swipeable main screens under a custom tab bar with a raised add button
-/// in the middle, and month, privacy and settings in the navigation bar.
+/// iPhone and iPad: swipeable main screens under a floating tab bar, and month, privacy and
+/// settings in the navigation bar, which the system draws in glass.
 private struct MobileRootView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var router: QuickActionRouter
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var tab: MobileTab = .summary
+    /// Debug builds only: FINANCAS_TAB=gastos opens on that tab, for screenshots.
+    @State private var tab: MobileTab = {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["FINANCAS_TAB"].flatMap(MobileTab.init(rawValue:)) ?? .summary
+        #else
+        .summary
+        #endif
+    }()
     @State private var showingActions = false
     @State private var pendingAction: QuickAction?
     @State private var action: QuickAction?
@@ -174,8 +190,10 @@ private struct MobileRootView: View {
                 .tag(item)
             }
         }
-        // Swipe sideways between the main screens; the custom bar below replaces the page dots.
+        // Swipe sideways between the main screens; the floating bar below replaces the page dots.
         .tabViewStyle(.page(indexDisplayMode: .never))
+        // The pages run to the screen's edge, or the content would be cut off right below the floating bar.
+        .ignoresSafeArea(.container, edges: .bottom)
         .background { BrandBackground() }
         .overlay(alignment: .bottom) {
             MobileTabBar(selection: $tab, addIsOpen: showingActions) { showingActions = true }
@@ -209,7 +227,7 @@ private struct MobileRootView: View {
             withAnimation(.snappy) { tab = .summary }
             return
         }
-        guard let choice = QuickAction(rawValue: pending) else { return }
+        guard let choice = QuickAction(rawValue: pending), choice != .assistant || Features.assistant else { return }
         showingActions = false
         action = choice
     }
@@ -246,24 +264,23 @@ private struct MobileRootView: View {
 /// Gastos tab: one-off outflows and fixed expenses behind a single switch.
 private struct ExpensesTab: View {
     private enum Kind: String, CaseIterable, Identifiable {
-        case outflows = "Do mês", fixed = "Fixos"
+        case outflows = "do mês", fixed = "fixos"
         var id: String { rawValue }
     }
     @State private var kind: Kind = .outflows
 
     var body: some View {
-        VStack(spacing: 0) {
-            Picker("Tipo de gasto", selection: $kind) {
-                ForEach(Kind.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 8)
+        Group {
             switch kind {
             case .outflows: SectionScreen(section: .outflows)
             case .fixed: SectionScreen(section: .expenses)
             }
         }
-        .background { BrandBackground() }
+        // Floats over the list, so the rows scroll behind its glass.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            GlassSegments(selection: $kind, options: Kind.allCases, title: \.rawValue)
+                .padding(.horizontal, 16).padding(.vertical, 6)
+        }
     }
 }
 
@@ -271,51 +288,44 @@ extension View {
     /// Room for the floating tab bar, so the last card can scroll clear of it. Every screen shown
     /// under the bar needs it, including ones pushed onto a tab's navigation stack.
     func clearsTabBar() -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: MobileTabBar.height + 12) }
+        safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: MobileTabBar.height + 16 + MobileTabBar.homeIndicator) }
     }
 }
 
-/// Four tabs around a raised mint add button, on a floating glass capsule.
+/// A capsule of tabs and, beside it, the add button in the app's color.
 private struct MobileTabBar: View {
-    static let height: CGFloat = 62
+    static let height: CGFloat = 64
+    /// The pages ignore the bottom safe area, so the room for the home indicator is reserved by hand.
+    static let homeIndicator: CGFloat = 34
     @Binding var selection: MobileTab
     var addIsOpen = false
     let onAdd: () -> Void
     @Namespace private var indicator
-    @State private var bounce: [MobileTab: Int] = [:]
 
     var body: some View {
-        HStack(spacing: 0) {
-            item(.summary)
-            item(.expenses)
-            Color.clear.frame(maxWidth: .infinity)
-            item(.incomes)
-            item(.investments)
-        }
-        .padding(.horizontal, 6)
-        .animation(.spring(response: 0.38, dampingFraction: 0.78), value: selection)
-        .frame(height: Self.height)
-        .modifier(TabBarBackground())
-        // Outside the glass, so the button stays solid instead of picking up the glass's translucency.
-        .overlay {
-            Button(action: onAdd) {
-                Image(systemName: "plus")
-                    .font(.system(size: 24, weight: .semibold))
-                    .rotationEffect(.degrees(addIsOpen ? 45 : 0))
-                    .foregroundStyle(AppBrand.forest)
-                    .frame(width: 60, height: 60)
-                    .background(
-                        Circle().fill(LinearGradient(colors: [AppBrand.mint, Color(red: 0.62, green: 0.85, blue: 0.52)], startPoint: .top, endPoint: .bottom))
-                    )
-                    .overlay(Circle().strokeBorder(.white.opacity(0.45), lineWidth: 1))
-                    .shadow(color: AppBrand.forest.opacity(0.35), radius: 12, y: 6)
-                    .scaleEffect(addIsOpen ? 0.92 : 1)
-                    .animation(.spring(response: 0.35, dampingFraction: 0.6), value: addIsOpen)
+        GlassGroup {
+            HStack(spacing: 8) {
+                HStack(spacing: 0) {
+                    ForEach(MobileTab.allCases) { item($0) }
+                }
+                .padding(4)
+                .frame(height: Self.height)
+                .glass(Capsule())
+
+                Button(action: onAdd) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 22, weight: .medium))
+                        .rotationEffect(.degrees(addIsOpen ? 45 : 0))
+                        .animation(.spring(response: 0.35, dampingFraction: 0.6), value: addIsOpen)
+                        .foregroundStyle(AppBrand.onAccent)
+                        .frame(width: Self.height, height: Self.height)
+                        .contentShape(Circle())
+                        .glass(Circle(), tint: AppBrand.accent)
+                }
+                .buttonStyle(PressableStyle())
+                .sensoryFeedback(.impact(weight: .medium), trigger: addIsOpen) { _, open in open }
+                .accessibilityLabel("registrar")
             }
-            .buttonStyle(PressableStyle())
-            .offset(y: -16)
-            .sensoryFeedback(.impact(weight: .medium), trigger: addIsOpen) { _, open in open }
-            .accessibilityLabel("Registrar")
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 4)
@@ -326,40 +336,21 @@ private struct MobileTabBar: View {
         let selected = selection == tab
         return Button {
             withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) { selection = tab }
-            bounce[tab, default: 0] += 1
         } label: {
             Image(systemName: tab.icon)
-                .font(.system(size: 21, weight: selected ? .semibold : .regular))
-                .symbolEffect(.bounce, value: bounce[tab, default: 0])
-                .foregroundStyle(selected ? AppBrand.accent : Color.secondary)
+                .font(.system(size: 22, weight: selected ? .medium : .regular))
+                .foregroundStyle(selected ? AppBrand.ink : AppBrand.inkSecondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background {
-                    // A soft pill that slides to the selected tab.
                     if selected {
-                        Capsule()
-                            .fill(AppBrand.accent.opacity(0.13))
-                            .frame(width: 54, height: 40)
-                            .matchedGeometryEffect(id: "indicator", in: indicator)
+                        Capsule().fill(AppBrand.lens).matchedGeometryEffect(id: "indicator", in: indicator)
                     }
                 }
-            .contentShape(Rectangle())
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(tab.rawValue)
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-private struct TabBarBackground: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.regular, in: Capsule())
-        } else {
-            content
-                .background(.regularMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(.primary.opacity(0.06)))
-                .shadow(color: .black.opacity(0.12), radius: 16, y: 6)
-        }
     }
 }
 
@@ -368,50 +359,58 @@ private struct QuickActionsSheet: View {
     let choose: (QuickAction) -> Void
 
     var body: some View {
-        VStack(spacing: 14) {
-            Text("Registrar").font(.headline).foregroundStyle(.white).padding(.top, 22)
+        VStack(spacing: 12) {
+            Text.titled("registrar").font(AppFont.serif(22)).foregroundStyle(AppBrand.ink).padding(.top, 24).padding(.bottom, 4)
             HStack(spacing: 12) {
-                tile("Saída", "arrow.up.circle.fill", .outflow).entrance(0)
-                tile("Entrada", "arrow.down.circle.fill", .income).entrance(1)
+                tile("saída", "arrow.up", .outflow).entrance(0)
+                tile("entrada", "arrow.down", .income).entrance(1)
             }
             VStack(spacing: 0) {
-                row("Registrar com o assistente", "sparkles", .assistant)
-                Divider().overlay(.white.opacity(0.1))
-                row("Novo gasto fixo", "repeat", .recurring)
-                Divider().overlay(.white.opacity(0.1))
-                row("Aporte ou resgate", "chart.line.uptrend.xyaxis", .investment)
+                if Features.assistant {
+                    row(.assistant) {
+                        Ichiro(pose: .idle).frame(width: 36, height: 36)
+                        Text("registrar com o ichiro")
+                    }
+                    Rectangle().fill(AppBrand.line).frame(height: 0.5)
+                }
+                row(.recurring) { Text("novo gasto fixo") }
+                Rectangle().fill(AppBrand.line).frame(height: 0.5)
+                row(.investment) { Text("aporte ou resgate") }
             }
-            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.horizontal, 16)
+            .tile(cornerRadius: 24)
             .entrance(2)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
         .editorChrome()
-        .presentationDetents([.height(380)])
+        .presentationDetents([.height(Features.assistant ? 400 : 340)])
     }
 
     private func tile(_ title: String, _ icon: String, _ action: QuickAction) -> some View {
         Button { choose(action) } label: {
             VStack(spacing: 10) {
-                Image(systemName: icon).font(.system(size: 30))
-                Text(title).font(.headline)
+                Image(systemName: icon).font(.system(size: 22))
+                Text(title).font(AppFont.serif(24))
             }
-            .foregroundStyle(AppBrand.forest)
+            .foregroundStyle(AppBrand.ink)
             .frame(maxWidth: .infinity).frame(height: 104)
-            .background(AppBrand.mint, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .tile()
+            .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
     }
 
-    private func row(_ title: String, _ icon: String, _ action: QuickAction) -> some View {
+    private func row<Content: View>(_ action: QuickAction, @ViewBuilder content: () -> Content) -> some View {
         Button { choose(action) } label: {
-            HStack(spacing: 12) {
-                Image(systemName: icon).frame(width: 24).foregroundStyle(AppBrand.mint)
-                Text(title).foregroundStyle(.white)
+            HStack(spacing: 10) {
+                content()
                 Spacer()
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.4))
+                Text("›").foregroundStyle(AppBrand.inkSecondary)
             }
-            .padding(.horizontal, 16).frame(height: 50).contentShape(Rectangle())
+            .font(AppFont.sans(15))
+            .foregroundStyle(AppBrand.ink)
+            .frame(minHeight: 52).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -424,29 +423,33 @@ private struct MobileToolbar: ToolbarContent {
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             Menu {
-                Picker("Mês", selection: Binding(get: { store.selectedMonthID ?? 0 }, set: store.select)) {
-                    ForEach(store.months.reversed()) { Text($0.title).tag($0.id) }
+                Picker("mês", selection: Binding(get: { store.selectedMonthID ?? 0 }, set: store.select)) {
+                    ForEach(store.months.reversed()) { Text($0.displayTitle).tag($0.id) }
                 }
                 Divider()
-                Button { store.createNextMonth() } label: { Label("Novo mês", systemImage: "calendar.badge.plus") }
+                Button { store.createNextMonth() } label: { Label("novo mês", systemImage: "plus") }
             } label: {
                 HStack(spacing: 4) {
-                    Text(store.selectedMonth?.title ?? "Mês").font(.headline).lineLimit(1)
-                    Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+                    Text(store.selectedMonth?.displayTitle ?? "mês").font(AppFont.sans(14, .medium)).lineLimit(1).fixedSize()
+                    Image(systemName: "chevron.down").font(.system(size: 11, weight: .medium))
                 }
+                .foregroundStyle(AppBrand.ink)
+                .padding(.horizontal, 4)
             }
-            .accessibilityLabel("Mês")
-            .accessibilityValue(store.selectedMonth?.title ?? "")
+            .accessibilityLabel("mês")
+            .accessibilityValue(store.selectedMonth?.displayTitle ?? "")
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button { hideAmounts.toggle() } label: {
-                Label(hideAmounts ? "Mostrar valores" : "Ocultar valores", systemImage: hideAmounts ? "eye.slash" : "eye")
+                Label(hideAmounts ? "mostrar valores" : "ocultar valores", systemImage: hideAmounts ? "eye.slash" : "eye")
             }
+            .tint(AppBrand.ink)
             NavigationLink {
                 SectionScreen(section: .settings).navigationBarTitleDisplayMode(.inline).clearsTabBar()
             } label: {
                 Label(AppSection.settings.rawValue, systemImage: AppSection.settings.icon)
             }
+            .tint(AppBrand.ink)
         }
     }
 }
@@ -460,23 +463,33 @@ struct MonthToolbar: ToolbarContent {
             Button {
                 hideAmounts.toggle()
             } label: {
-                Label(hideAmounts ? "Mostrar valores" : "Ocultar valores", systemImage: hideAmounts ? "eye.slash" : "eye")
+                Label(hideAmounts ? "mostrar valores" : "ocultar valores", systemImage: hideAmounts ? "eye.slash" : "eye")
             }
-            .help(hideAmounts ? "Mostrar valores" : "Ocultar valores")
+            .help(hideAmounts ? "mostrar valores" : "ocultar valores")
         }
         ToolbarItem(placement: .automatic) {
-            Picker("Mês", selection: Binding(get: { store.selectedMonthID ?? 0 }, set: store.select)) {
-                ForEach(store.months) { Text($0.title).tag($0.id) }
+            Picker("mês", selection: Binding(get: { store.selectedMonthID ?? 0 }, set: store.select)) {
+                ForEach(store.months) { Text($0.displayTitle).tag($0.id) }
             }.frame(width: 180)
         }
         ToolbarItem(placement: .primaryAction) {
-            Button { store.createNextMonth() } label: { Label("Novo mês", systemImage: "plus") }
+            Button { store.createNextMonth() } label: { Label("novo mês", systemImage: "plus") }
         }
     }
 }
 
 struct EmptyMonthView: View {
-    var body: some View { ContentUnavailableView("Vamos começar?", systemImage: "calendar", description: Text("Crie o primeiro mês e eu organizo o resto.")) }
+    @EnvironmentObject private var store: AppStore
+    var body: some View {
+        VStack(spacing: 10) {
+            Ichiro(pose: .sleeping).frame(width: 136, height: 136).padding(.bottom, 8)
+            Text.titled("vamos começar", mark: "?").font(AppFont.serif(36, relativeTo: .largeTitle)).foregroundStyle(AppBrand.ink)
+            Text("crie o primeiro mês e eu organizo o resto.").font(AppFont.body).foregroundStyle(AppBrand.inkSecondary).multilineTextAlignment(.center)
+            Button("criar primeiro mês") { store.createNextMonth() }.brandAction(.primary).padding(.top, 10)
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
 }
 
 struct DashboardView: View {
@@ -485,425 +498,66 @@ struct DashboardView: View {
     @Environment(\.hideAmounts) private var hideAmounts
     @Environment(\.compactLayout) private var compact
     @State private var editingBalance = false
-    @State private var hoveredCategory:String?
-    @State private var selectedCategory:String?
-    @State private var chartRevealed = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private let columns = [GridItem(.adaptive(minimum: 210), spacing: 16)]
-
-    private struct CategorySpending:Identifiable {
-        let category:String
-        let items:[Expense]
-        var total:Double { items.reduce(0) { $0 + $1.amount } }
-        var id:String { category }
-    }
-
-    private var spendingByCategory:[CategorySpending] {
-        let spent=store.expenses.filter { [.paid,.prepaid,.invoice].contains($0.status) }
-        return Dictionary(grouping:spent,by:\.category)
-            .map { CategorySpending(category:$0.key,items:$0.value.sorted { $0.amount > $1.amount }) }
-            .sorted { $0.total > $1.total }
-    }
-
-    private var totalCategorySpending:Double { spendingByCategory.reduce(0) { $0 + $1.total } }
-    private var activeCategory:String? { selectedCategory ?? hoveredCategory }
-    private var highlightedCategory:String? { activeCategory }
-    private var activeSpending:CategorySpending? {
-        guard let activeCategory else { return nil }
-        return spendingByCategory.first { $0.category == activeCategory }
-    }
-    private func categoryPercentage(_ item:CategorySpending) -> Int {
-        Int((item.total / totalCategorySpending * 100).rounded())
-    }
 
     var body: some View {
         if let month = store.selectedMonth {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(Concierge.greeting(name: Concierge.displayName(stored: userName)))
-                                .font(compact ? .subheadline.weight(.medium) : .headline).foregroundStyle(AppBrand.accent)
-                            Text(month.title).font(.system(size: compact ? 28 : 34, weight: .medium, design: .serif))
-                                .lineLimit(1).minimumScaleFactor(0.8)
-                            Text(store.conciergeInsight(hidden: hideAmounts))
-                                .font(compact ? .subheadline : .body).foregroundStyle(.secondary)
-                                .lineLimit(2).contentTransition(.opacity)
-                        }
-                        Spacer()
-                        if compact {
-                            Button { editingBalance=true } label: {
-                                Image(systemName: "pencil").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44)
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(AppBrand.forest)
-                            .background(AppBrand.mint, in: Circle())
-                            .accessibilityLabel("Editar saldos")
-                        } else {
-                            Button("Editar saldos") { editingBalance=true }
-                                .buttonStyle(.plain).pointerCursor()
-                                .foregroundStyle(AppBrand.forest)
-                                .padding(.horizontal, 18)
-                                .padding(.vertical, 10)
-                                .background(AppBrand.mint, in: Capsule())
-                                .contentShape(Capsule())
-                        }
-                    }
+                VStack(alignment: .leading, spacing: 12) {
+                    ScreenTitle(
+                        eyebrow: Concierge.greeting(name: Concierge.displayName(stored: userName)).trimmingCharacters(in: CharacterSet(charactersIn: ".")),
+                        title: month.displayTitle,
+                        subtitle: store.conciergeInsight(hidden: hideAmounts)
+                    )
                     .entrance(0)
-                    HStack(alignment: .center, spacing: 24) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Label("SALDO ATUAL", systemImage: "wallet.bifold").font(.caption.weight(.semibold)).tracking(1.5).foregroundStyle(AppBrand.mint)
-                            AnimatedMoney(value: month.currentBalance, hidden: hideAmounts)
-                                .font(.system(size: compact ? 36 : 44, weight: .medium, design: .rounded)).monospacedDigit()
-                                .lineLimit(1).minimumScaleFactor(0.65)
-                            Text("Saldo inicial de \(AppFormat.money(month.initialBalance, hidden: hideAmounts))")
-                                .font(.subheadline).foregroundStyle(.white.opacity(0.72))
-                        }
-                        Spacer(minLength: 0)
-                        if !compact { BrandMark().frame(width: 100, height: 100) }
+                    HeroMetric(label: "saldo atual") {
+                        AnimatedMoney(value: month.currentBalance, hidden: hideAmounts)
+                    } details: {
+                        Text("saldo inicial de \(AppFormat.money(month.initialBalance, hidden: hideAmounts))")
+                            .font(AppFont.caption).foregroundStyle(AppBrand.inkMuted)
+                        Button("editar saldos") { editingBalance = true }.brandAction().padding(.top, 12)
                     }
-                    .padding(compact ? 20 : 28).frame(maxWidth: .infinity, alignment: .leading)
-                    .foregroundStyle(.white)
-                    .background { HeroBackground(cornerRadius: 24) }
                     .entrance(1)
-                    // Extra air around the hero on the phone; its shadow also eats into the gap below.
-                    .padding(.top, compact ? 10 : 0)
-                    .padding(.bottom, compact ? 10 : 0)
-                    if compact {
-                        phoneMetrics
-                    } else {
-                    LazyVGrid(columns:columns,spacing:16) {
-                        MetricCard(
-                            "Pendentes",
-                            store.totals.pending + store.totals.invoice,
-                            "clock",
-                            color: .orange,
-                            size: .featured,
-                            caption: "Pendentes: \(AppFormat.money(store.totals.pending, hidden: hideAmounts)) • Na fatura: \(AppFormat.money(store.totals.invoice, hidden: hideAmounts))"
-                        )
-                        .entrance(2)
-                        ExpectedIncomeCard(total: store.incomes.filter { $0.status == .pending }.reduce(0) { $0 + $1.amount }, salary: store.nextSalary())
+                    HStack(spacing: 12) {
+                        StatTile(title: "pendentes", value: store.totals.pending + store.totals.invoice,
+                                 lines: ["a pagar \(AppFormat.money(store.totals.pending, hidden: hideAmounts))",
+                                         "fatura \(AppFormat.money(store.totals.invoice, hidden: hideAmounts))"])
+                            .entrance(2)
+                        StatTile(title: "a receber", value: store.incomes.filter { $0.status == .pending }.reduce(0) { $0 + $1.amount }, lines: salaryLines)
                             .entrance(3)
-                        MetricCard(
-                            "Investido no mês",
-                            store.totals.investmentsActual,
-                            "chart.line.uptrend.xyaxis",
-                            color: .purple,
-                            size: .featured,
-                            caption: "de \(AppFormat.money(store.totals.investmentsPlanned, hidden: hideAmounts)) planejados"
-                        )
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    StatTile(title: "investido no mês", value: store.totals.investmentsActual,
+                             lines: ["de \(AppFormat.money(store.totals.investmentsPlanned, hidden: hideAmounts)) planejados"])
                         .entrance(4)
-                    }
-                    }
-                    GroupBox("Gastos por categoria") {
-                        if spendingByCategory.isEmpty {
-                            ContentUnavailableView("Nada gasto ainda",systemImage:"chart.pie",description:Text("Quando você pagar algo, eu mostro aqui por categoria."))
-                                .frame(height:220)
-                        } else {
-                            VStack(alignment:.leading,spacing:8) {
-                                Text("Pagos, pagos antecipadamente e na fatura • Total \(AppFormat.money(totalCategorySpending,hidden:hideAmounts))")
-                                    .font(.caption).foregroundStyle(.secondary)
-                                AdaptiveStack(vertical: compact, spacing: 20) {
-                                    Chart(spendingByCategory) { item in
-                                            SectorMark(
-                                                angle:.value("Valor",item.total),
-                                                innerRadius:.ratio(0.64),
-                                                outerRadius:.ratio(highlightedCategory == item.category ? 1 : 0.94),
-                                                angularInset:1.5
-                                            )
-                                            .cornerRadius(3)
-                                            .foregroundStyle(by:.value("Categoria",item.category))
-                                            .opacity(highlightedCategory == nil || highlightedCategory == item.category ? 1 : 0.48)
-                                            .annotation(position:.overlay) {
-                                            if item.total / totalCategorySpending >= 0.08 {
-                                                Text("\(categoryPercentage(item))%")
-                                                    .font(.caption.bold()).foregroundStyle(.white)
-                                            }
-                                        }
-                                    }
-                                    .chartLegend(position:.bottom,alignment:.leading,spacing:8)
-                                    .chartForegroundStyleScale(
-                                        domain: spendingByCategory.map(\.category),
-                                        range: spendingByCategory.indices.map { AppBrand.chartColors[$0 % AppBrand.chartColors.count] }
-                                    )
-                                    .chartOverlay { proxy in
-                                        CategoryChartOverlay(proxy: proxy) { value in
-                                            hoveredCategory = value.flatMap { category(at: $0) }
-                                        } onSelect: { value in
-                                            guard let value, let category = category(at: value) else {
-                                                selectedCategory = nil
-                                                hoveredCategory = nil
-                                                return
-                                            }
-                                            selectedCategory = category
-                                            hoveredCategory = category
-                                        }
-                                    }
-                                    .frame(minWidth:240,minHeight:compact ? 280 : 300)
-                                    // The ring spins and grows into place the first time it appears.
-                                    .rotationEffect(.degrees(chartRevealed || reduceMotion ? 0 : -120))
-                                    .scaleEffect(chartRevealed || reduceMotion ? 1 : 0.6)
-                                    .opacity(chartRevealed || reduceMotion ? 1 : 0)
-                                    .onAppear {
-                                        withAnimation(.spring(response: 0.9, dampingFraction: 0.78).delay(0.25)) { chartRevealed = true }
-                                    }
-                                    GroupBox {
-                                        if let selected=activeSpending {
-                                            VStack(alignment:.leading,spacing:7) {
-                                                HStack {
-                                                    Text(selected.category).font(.headline)
-                                                    Spacer()
-                                                    Text(AppFormat.money(selected.total,hidden:hideAmounts)).font(.headline).monospacedDigit()
-                                                    if selectedCategory != nil {
-                                                        Button { selectedCategory=nil; hoveredCategory=nil } label: {
-                                                            Image(systemName:"xmark.circle.fill")
-                                                        }
-                                                        .buttonStyle(.plain).pointerCursor()
-                                                        .foregroundStyle(.secondary)
-                                                        .help("Fechar categoria")
-                                                    }
-                                                }
-                                                Text(selectedCategory == nil ? "\(categoryPercentage(selected))% do total" : "\(categoryPercentage(selected))% do total • \(compact ? "Toque" : "Clique") em outra fatia para trocar")
-                                                    .font(.caption).foregroundStyle(.secondary)
-                                                Divider()
-                                                ScrollView(.vertical) {
-                                                    VStack(spacing:6) {
-                                                        ForEach(selected.items) { expense in
-                                                            HStack {
-                                                                VStack(alignment:.leading) {
-                                                                    Text(expense.description)
-                                                                    Text(expense.status.rawValue).font(.caption).foregroundStyle(.secondary)
-                                                                }
-                                                                Spacer()
-                                                                Text(AppFormat.money(expense.amount,hidden:hideAmounts)).monospacedDigit()
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                                .frame(maxHeight:220)
-                                            }
-                                        } else {
-                                            ContentUnavailableView(compact ? "Toque em uma fatia" : "Clique em uma fatia",systemImage:compact ? "hand.tap" : "cursorarrow.click",description:Text("O painel ficará fixo com os gastos da categoria e poderá ser rolado."))
-                                        }
-                                    }.frame(width:compact ? nil : 260).frame(maxWidth:compact ? .infinity : nil).frame(minHeight:260,maxHeight:320)
-                                }
-                            }.padding(compact ? 0 : 8)
-                        }
-                    }
-                    .entrance(5)
-                }.padding(compact ? 16 : 24)
-            }.sheet(isPresented: $editingBalance) { MonthEditor(month: month) }
+                    CategoryDonut(expenses: store.expenses).entrance(5)
+                }
+                .screenColumn(compact: compact)
+            }
+            .sheet(isPresented: $editingBalance) { MonthEditor(month: month) }
         } else { EmptyMonthView() }
     }
 
-    /// iPhone: pending and expected income side by side, the month's investing below.
-    private var phoneMetrics: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 12) {
-                SummaryTile(title: "Pendentes", symbol: "clock", color: .orange,
-                            value: store.totals.pending + store.totals.invoice,
-                            lines: ["A pagar \(AppFormat.money(store.totals.pending, hidden: hideAmounts))",
-                                    "Fatura \(AppFormat.money(store.totals.invoice, hidden: hideAmounts))"])
-                    .entrance(2)
-                let salary = store.nextSalary()
-                SummaryTile(title: "A receber", symbol: "calendar.badge.clock", color: AppBrand.accent,
-                            value: store.incomes.filter { $0.status == .pending }.reduce(0) { $0 + $1.amount },
-                            lines: salary.map { ["Próxima \($0.days == 0 ? "hoje" : "em \($0.days) \($0.days == 1 ? "dia" : "dias")")",
-                                                 "\(AppFormat.money($0.amount, hidden: hideAmounts)) • \($0.date.formatted(.dateTime.day().month(.twoDigits)))"] }
-                                   ?? ["Tudo já entrou"])
-                    .entrance(3)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            MetricCard(
-                "Investido no mês",
-                store.totals.investmentsActual,
-                "chart.line.uptrend.xyaxis",
-                color: .purple,
-                size: .featured,
-                caption: "de \(AppFormat.money(store.totals.investmentsPlanned, hidden: hideAmounts)) planejados"
-            )
-            .entrance(4)
-        }
-    }
-
-    private func category(at angleValue:Double)->String? {
-        var accumulated=0.0
-        for item in spendingByCategory {
-            accumulated += item.total
-            if angleValue <= accumulated { return item.category }
-        }
-        return spendingByCategory.last?.category
-    }
-}
-
-private struct CategoryChartOverlay: View {
-    let proxy: ChartProxy
-    let onHover: (Double?) -> Void
-    let onSelect: (Double?) -> Void
-
-    init(proxy: ChartProxy, onHover: @escaping (Double?) -> Void, onSelect: @escaping (Double?) -> Void) {
-        self.proxy = proxy
-        self.onHover = onHover
-        self.onSelect = onSelect
-    }
-
-    var body: some View {
-        GeometryReader { geometry in
-            Rectangle().fill(.clear).contentShape(Rectangle())
-                .onContinuousHover { phase in
-                    switch phase {
-                    case .active(let location):
-                        let value = value(at: location, in: geometry)
-                        #if os(macOS)
-                        if value == nil {
-                            NSCursor.arrow.set()
-                        } else {
-                            NSCursor.pointingHand.set()
-                        }
-                        #endif
-                        onHover(value)
-                    case .ended:
-                        #if os(macOS)
-                        NSCursor.arrow.set()
-                        #endif
-                        onHover(nil)
-                    }
-                }
-                .gesture(SpatialTapGesture().onEnded { event in
-                    onSelect(value(at: event.location, in: geometry))
-                })
-        }
-    }
-
-    private func value(at location: CGPoint, in geometry: GeometryProxy) -> Double? {
-        guard let anchor = proxy.plotFrame else { return nil }
-        let frame = geometry[anchor]
-        let point = CGPoint(x: location.x - frame.minX, y: location.y - frame.minY)
-        let center = CGPoint(x: frame.width / 2, y: frame.height / 2)
-        let distance = hypot(point.x - center.x, point.y - center.y)
-        let radius = min(frame.width, frame.height) / 2
-        guard distance >= radius * 0.42, distance <= radius * 1.05 else { return nil }
-        return proxy.value(atAngle: proxy.angle(at: point))
-    }
-}
-
-struct ExpectedIncomeCard: View {
-    @Environment(\.hideAmounts) private var hideAmounts
-    @Environment(\.compactLayout) private var compact
-    let total: Double
-    let salary:NextSalary?
-    var body:some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment:.top) {
-                BrandIcon(symbol: "calendar.badge.clock")
-                VStack(alignment:.leading,spacing:6) {
-                    Text("Entradas previstas").font(.subheadline).foregroundStyle(.secondary)
-                    AnimatedMoney(value: total, hidden: hideAmounts)
-                        .font(.system(size: 27, weight: .semibold, design: .rounded))
-                        .monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-                    if let salary {
-                        Text("Próximo salário: \(salary.days == 0 ? "hoje" : "em \(salary.days) \(salary.days == 1 ? "dia" : "dias")")")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                        Text("\(AppFormat.money(salary.amount,hidden:hideAmounts)) • \(AppFormat.date.string(from:salary.date))")
-                            .font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        Text("Tudo o que era esperado já entrou").font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-            }.frame(maxWidth:.infinity,alignment:.leading)
-        }.padding(20).frame(maxWidth:.infinity, minHeight:compact ? nil : 160, maxHeight:compact ? nil : 160)
-            .brandSurface()
-    }
-}
-
-/// A half-width card for the phone dashboard: icon, title, amount and two short lines.
-private struct SummaryTile: View {
-    @Environment(\.hideAmounts) private var hideAmounts
-    let title: String
-    let symbol: String
-    let color: Color
-    let value: Double
-    let lines: [String]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(title).font(.subheadline).foregroundStyle(.secondary)
-                Spacer(minLength: 4)
-                Image(systemName: symbol)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(color)
-                    .frame(width: 30, height: 30)
-                    .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            }
-            AnimatedMoney(value: value, hidden: hideAmounts)
-                .font(.system(size: 22, weight: .semibold, design: .rounded)).monospacedDigit()
-                .lineLimit(1).minimumScaleFactor(0.6)
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(lines, id: \.self) { Text($0) }
-            }
-            .font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-            Spacer(minLength: 0)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .brandSurface()
-    }
-}
-
-struct MetricCard: View {
-    enum Size { case compact, featured }
-    @Environment(\.hideAmounts) private var hideAmounts
-    @Environment(\.compactLayout) private var compactLayout
-    let title: String; let value: Double; let icon: String; let color: Color; let size: Size; let caption: String?
-    init(_ title: String, _ value: Double, _ icon: String, color: Color = .accentColor, size: Size = .compact, caption: String? = nil) {
-        self.title=title; self.value=value; self.icon=icon; self.color=color; self.size=size; self.caption=caption
-    }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(title).font(.subheadline).foregroundStyle(.secondary)
-                Spacer()
-                BrandIcon(symbol: icon, color: color)
-            }
-            AnimatedMoney(value: value, hidden: hideAmounts)
-                .font(.system(size: size == .featured ? 27 : 22, weight: .semibold, design: .rounded))
-                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-            if let caption {
-                Text(caption).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-            }
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, minHeight: compactLayout ? nil : 160, maxHeight: compactLayout ? nil : 160, alignment: .topLeading)
-        .brandSurface()
+    private var salaryLines: [String] {
+        guard let salary = store.nextSalary() else { return ["tudo já entrou"] }
+        return ["próxima \(salary.days == 0 ? "hoje" : "em \(salary.days) \(salary.days == 1 ? "dia" : "dias")")",
+                "\(AppFormat.money(salary.amount, hidden: hideAmounts)) · \(salary.date.formatted(.dateTime.day().month(.twoDigits)))"]
     }
 }
 
 struct MonthEditor: View {
-    @EnvironmentObject private var store:AppStore; @Environment(\.dismiss) private var dismiss
-    @State var month:BudgetMonth
-    var body:some View {
-        BrandForm {
-            DecimalField("Saldo inicial",value:$month.initialBalance);DecimalField("Saldo atual",value:$month.currentBalance)
-            Text("O saldo atual é atualizado ao receber entradas, pagar gastos ou realizar investimentos. Edite-o apenas para conciliar com a conta.").font(.caption).foregroundStyle(.secondary)
-            Toggle("Informar data",isOn:Binding(get:{month.balanceDate != nil},set:{month.balanceDate = $0 ? .now:nil}))
-            if month.balanceDate != nil { DatePicker("Data do saldo",selection:Binding(get:{month.balanceDate ?? .now},set:{month.balanceDate=$0}),displayedComponents:.date) }
-            #if os(macOS)
-            HStack{Spacer();Button("Cancelar"){dismiss()}.buttonStyle(.bordered).pointerCursor();Button("Salvar",action:save).keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).pointerCursor()}
-            #endif
-        }.editorSheet("Editar saldos",width:420,save:save)
-    }
-    private func save() { store.saveMonth(month);dismiss() }
-}
-
-/// Side by side on wide screens, stacked on iPhone.
-struct AdaptiveStack<Content: View>: View {
-    let vertical: Bool
-    var spacing: CGFloat = 16
-    @ViewBuilder let content: () -> Content
+    @EnvironmentObject private var store: AppStore; @Environment(\.dismiss) private var dismiss
+    @State var month: BudgetMonth
     var body: some View {
-        if vertical { VStack(alignment: .leading, spacing: spacing, content: content) }
-        else { HStack(spacing: spacing, content: content) }
+        BrandForm {
+            MetricField(title: "saldo atual", value: $month.currentBalance)
+            Section { DecimalField("saldo inicial", value: $month.initialBalance) }
+            FormNote("o saldo atual é atualizado ao receber entradas, pagar gastos ou realizar investimentos. edite-o apenas para conciliar com a conta.")
+            Section {
+                Toggle("informar data", isOn: Binding(get: { month.balanceDate != nil }, set: { month.balanceDate = $0 ? .now : nil }))
+                if month.balanceDate != nil { DatePicker("data do saldo", selection: Binding(get: { month.balanceDate ?? .now }, set: { month.balanceDate = $0 }), displayedComponents: .date) }
+            }
+            EditorButtons(saveEnabled: true, save: save)
+        }.editorSheet("editar saldos", width: 420, save: save)
     }
+    private func save() { store.saveMonth(month); dismiss() }
 }

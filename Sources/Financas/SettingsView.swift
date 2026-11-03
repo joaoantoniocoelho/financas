@@ -49,129 +49,104 @@ struct SettingsView: View {
 
     var body:some View {
         ScrollView {
-            VStack(alignment:.leading,spacing:24) {
-                if compact {
-                    MobileHeader(title: "Configurações", subtitle: "Ajuste o app do seu jeito") {
-                        CircleActionButton(title: "Nova recorrência", systemImage: "plus") { newRecurring() }
-                    }
-                } else {
-                    ScreenHeader("Configurações",subtitle:"Ajuste o app do seu jeito",inset:0) {
-                        Button { newRecurring() } label:{Label("Nova recorrência",systemImage:"plus")}
-                    }
+            VStack(alignment:.leading,spacing:12) {
+                ScreenTitle(title:"configurações",subtitle:"ajuste o app do seu jeito.")
+                card("como posso te chamar?") {
+                    note("uso seu nome para cumprimentar você no resumo e na barra de menus.")
+                    TextField("seu nome",text:$userName,prompt:Text(Concierge.displayName(stored:"") ?? "seu nome"))
+                        .brandField()
+                        #if os(iOS)
+                        .textContentType(.givenName)
+                        #endif
                 }
-                GroupBox("Como posso te chamar?") {
-                    VStack(alignment:.leading,spacing:12) {
-                        Text("Uso seu nome para cumprimentar você no Resumo e na barra de menus.").foregroundStyle(.secondary)
-                        TextField("Seu nome",text:$userName,prompt:Text(Concierge.displayName(stored:"") ?? "Seu nome"))
-                            .textFieldStyle(.roundedBorder)
-                            .frame(maxWidth:compact ? .infinity : 260)
-                            #if os(iOS)
-                            .textContentType(.givenName)
-                            #endif
-                    }.padding(compact ? 0 : 8)
-                }
-                GroupBox("Gastos recorrentes") {
-                    VStack(spacing:0) {
-                        ForEach(groupedRecurring) { group in
-                            Text(group.category.uppercased())
-                                .font(.caption.bold())
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth:.infinity,alignment:.leading)
-                                .padding(.top,12)
-                                .padding(.bottom,4)
-                            ForEach(group.items) { item in
-                                HStack { Image(systemName:item.active ? "checkmark.circle.fill":"pause.circle").foregroundStyle(item.active ? .green:.secondary);VStack(alignment:.leading){Text(item.description);Text("\(item.paymentMethod.rawValue)\(item.dueDay.map{" • dia \($0)"} ?? "")").font(.caption).foregroundStyle(.secondary)};Spacer();Text(AppFormat.money(item.amount, hidden: hideAmounts));CompactActionMenu{CompactMenuItem("Editar"){editing=item};CompactMenuItem(item.active ? "Desativar":"Ativar"){var copy=item;copy.active.toggle();store.save(copy)};CompactMenuItem("Excluir",role:.destructive){store.delete(item)}}}
-                                    .padding(.vertical,8)
-                                if item.id != group.items.last?.id { Divider() }
+                card("gastos recorrentes.") {
+                    Button("nova recorrência") { newRecurring() }.brandAction()
+                    ForEach(groupedRecurring) { group in
+                        Text(group.category.display).font(AppFont.eyebrow).foregroundStyle(AppBrand.inkMuted).padding(.top,8)
+                        ForEach(group.items) { item in
+                            EntryRow(
+                                title:item.description,
+                                detail:"\(item.paymentMethod.rawValue.display)\(item.dueDay.map{" · dia \($0)"} ?? "")",
+                                amount:AppFormat.money(item.amount, hidden: hideAmounts),
+                                status:StatusMark(text:item.active ? "ativo" : "pausado",progress:item.active ? .done : .open),
+                                action:{ editing=item }
+                            ) {
+                                CompactActionMenu{CompactMenuItem("editar"){editing=item};CompactMenuItem(item.active ? "desativar":"ativar"){var copy=item;copy.active.toggle();store.save(copy)};CompactMenuItem("excluir",role:.destructive){store.delete(item)}}
                             }
+                            if item.id != group.items.last?.id { Rectangle().fill(AppBrand.line).frame(height:0.5) }
                         }
-                    }.padding(compact ? 0 : 8)
+                    }
                 }
-                GroupBox("Meta de investimento") {
-                    VStack(alignment:.leading,spacing:12) {
-                        Text("Valor planejado para investir todo mês. Aparece como “Meta do mês” em Investimentos e é descontado do orçamento de gastos variáveis.").foregroundStyle(.secondary)
-                        // Shown once loaded: on iPhone the field reads its value only when it appears.
-                        if let goal = investmentGoal {
-                            HStack {
-                                DecimalField("Meta mensal",value:Binding(get:{goal},set:{investmentGoal=$0})).frame(maxWidth:compact ? .infinity : 220)
-                                Button("Salvar") { store.saveMonthlyInvestmentGoal(goal) }
-                                    .buttonStyle(.bordered).pointerCursor()
-                                    .disabled(goal < 0 || goal == store.monthlyInvestmentGoal)
-                            }
+                card("meta de investimento.") {
+                    note("valor planejado para investir todo mês. aparece como “meta do mês” em investimentos e é descontado do orçamento de gastos variáveis.")
+                    // Shown once loaded: on iPhone the field reads its value only when it appears.
+                    if let goal = investmentGoal {
+                        HStack(spacing:8) {
+                            DecimalField("meta mensal",value:Binding(get:{goal},set:{investmentGoal=$0})).brandField()
+                            Button("salvar") { store.saveMonthlyInvestmentGoal(goal) }
+                                .brandAction()
+                                .disabled(goal < 0 || goal == store.monthlyInvestmentGoal)
                         }
-                    }.padding(compact ? 0 : 8)
+                    }
                 }
                 .onAppear { investmentGoal = store.monthlyInvestmentGoal }
-                GroupBox("Backup") {
-                    VStack(alignment:.leading,spacing:12){Text("O backup é uma cópia completa do arquivo SQLite. Importar substitui todos os dados atuais.").foregroundStyle(.secondary);HStack{Button(compact ? "Exportar…" : "Exportar backup…",action:exportBackup).pointerCursor();Button(compact ? "Importar…" : "Importar backup…",action:importBackup).pointerCursor()}.buttonStyle(.bordered)}.padding(compact ? 0 : 8)
+                card("backup.") {
+                    note("o backup é uma cópia completa do arquivo SQLite. importar substitui todos os dados atuais.")
+                    HStack(spacing:8) {
+                        Button("exportar",action:exportBackup).brandAction()
+                        Button("importar",action:importBackup).brandAction()
+                    }
                 }
-                GroupBox("Banco de dados") {
-                    VStack(alignment:.leading,spacing:8){
-                        Text(store.database.url.path).font(.system(.caption,design:.monospaced)).textSelection(.enabled)
-                        #if os(macOS)
-                        Button("Mostrar no Finder"){NSWorkspace.shared.activateFileViewerSelecting([store.database.url])}.pointerCursor()
-                        #else
-                        Text("No iPhone, o banco fica dentro do app. Ele é mantido ao reinstalar pelo Xcode, mas é apagado se você remover o app. Exporte backups com frequência.").font(.caption).foregroundStyle(.secondary)
-                        #endif
-                    }.padding(compact ? 0 : 8)
+                card("banco de dados.") {
+                    Text(store.database.url.path).font(.system(.caption,design:.monospaced)).foregroundStyle(AppBrand.inkMuted).textSelection(.enabled)
+                    #if os(macOS)
+                    Button("mostrar no finder"){NSWorkspace.shared.activateFileViewerSelecting([store.database.url])}.brandAction()
+                    #else
+                    note("no iPhone, o banco fica dentro do app. ele é mantido ao reinstalar pelo Xcode, mas é apagado se você remover o app. exporte backups com frequência.")
+                    #endif
                 }
-                GroupBox("Conexão com IA") {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Teste o servidor Ollama e o modelo configurado.").foregroundStyle(.secondary)
-                        AdaptiveStack(vertical: compact, spacing: 8) {
-                            TextField("URL do Ollama", text: $ollamaBaseURL)
-                                .textFieldStyle(.roundedBorder)
-                                .ollamaInput()
-                            TextField("Modelo", text: $ollamaModel)
-                                .textFieldStyle(.roundedBorder)
-                                .ollamaInput()
-                                .frame(width: compact ? nil : 170)
-                        }
-                        HStack(spacing: 10) {
-                            Button {
-                                testOllama()
-                            } label: {
-                                Label(ollamaState.isTesting ? "Testando…" : "Testar conexão", systemImage: "network")
-                            }
-                            .pointerCursor()
-                            .disabled(ollamaState.isTesting || ollamaBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || ollamaModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
+                if Features.assistant {
+                    card("conexão com IA.") {
+                        note("teste o servidor Ollama e o modelo configurado.")
+                        TextField("URL do Ollama", text: $ollamaBaseURL).ollamaInput().brandField()
+                        TextField("modelo", text: $ollamaModel).ollamaInput().brandField()
+                        HStack(spacing: 12) {
+                            Button(ollamaState.isTesting ? "testando…" : "testar conexão") { testOllama() }
+                                .brandAction()
+                                .disabled(ollamaState.isTesting || ollamaBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || ollamaModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                             switch ollamaState {
                             case .idle: EmptyView()
                             case .testing: ProgressView().controlSize(.small)
                             case .success(let result):
-                                Label("Conectado • \(result.latency, format: .number.precision(.fractionLength(1))) s", systemImage: "checkmark.circle.fill")
-                                    .foregroundStyle(.green)
+                                StatusMark(text:"conectado · \(result.latency.formatted(.number.precision(.fractionLength(1)))) s",progress:.done)
                             case .failure(let message):
-                                Label(message, systemImage: "xmark.octagon.fill")
-                                    .foregroundStyle(.red)
-                                    .lineLimit(3)
+                                Text(message).font(AppFont.caption).foregroundStyle(AppBrand.error).lineLimit(3)
                             }
                         }
                         if case .success(let result) = ollamaState {
-                            Text("Modelo respondeu: \"\(result.response)\"")
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                            Text("Modelos no servidor: \(result.availableModels.joined(separator: ", "))")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            Text("modelo respondeu: \"\(result.response)\". modelos no servidor: \(result.availableModels.joined(separator: ", "))")
+                                .font(AppFont.caption).foregroundStyle(AppBrand.inkMuted)
                         }
-                    }.padding(compact ? 0 : 8)
+                    }
                 }
                 if store.selectedMonth != nil {
-                    GroupBox("Zona de risco") { AdaptiveStack(vertical: compact, spacing: 10){Text("Excluir o mês atual e todos os seus lançamentos.");if !compact { Spacer() };Button("Excluir mês…",role:.destructive){confirmDeleteMonth=true}.pointerCursor()}.padding(compact ? 0 : 8) }
+                    card("zona de risco.") {
+                        note("excluir o mês atual e todos os seus lançamentos.")
+                        Button("excluir mês") { confirmDeleteMonth=true }.brandAction(.destructive)
+                    }
                 }
-            }.padding(compact ? 16 : 24)
+            }
+            .screenColumn(compact:compact)
         }
         .sheet(item:$editing){RecurringEditor(item:$0)}
         #if os(iOS)
         .fileExporter(isPresented: Binding(get: { backupDocument != nil }, set: { if !$0 { backupDocument = nil } }), document: backupDocument, contentType: .data, defaultFilename: "financas-backup-\(Date.now.formatted(.iso8601.year().month().day())).sqlite") { result in
             if case .failure(let error) = result { store.errorMessage = error.localizedDescription }
         }
-        .confirmationDialog("Substituir todos os dados?", isPresented: $confirmImport, titleVisibility: .visible) {
-            Button("Escolher backup…", role: .destructive) { choosingBackup = true }
-            Button("Cancelar", role: .cancel) {}
-        } message: { Text("Os dados atuais deste iPhone serão trocados pelos do arquivo. Exporte um backup antes, se precisar.") }
+        .confirmationDialog("substituir todos os dados?", isPresented: $confirmImport, titleVisibility: .visible) {
+            Button("escolher backup…", role: .destructive) { choosingBackup = true }
+            Button("cancelar", role: .cancel) {}
+        } message: { Text("os dados atuais deste iPhone serão trocados pelos do arquivo. exporte um backup antes, se precisar.") }
         .fileImporter(isPresented: $choosingBackup, allowedContentTypes: [.item]) { result in
             switch result {
             case .success(let url):
@@ -184,7 +159,21 @@ struct SettingsView: View {
         }
         #endif
         .onDisappear { ollamaTask?.cancel() }
-        .confirmationDialog("Excluir o mês atual?",isPresented:$confirmDeleteMonth,titleVisibility:.visible){Button("Excluir mês",role:.destructive){store.deleteCurrentMonth()}.pointerCursor();Button("Cancelar",role:.cancel){}.pointerCursor()} message:{Text("Esta ação não pode ser desfeita.")}
+        .confirmationDialog("excluir o mês atual?",isPresented:$confirmDeleteMonth,titleVisibility:.visible){Button("excluir mês",role:.destructive){store.deleteCurrentMonth()}.pointerCursor();Button("cancelar",role:.cancel){}.pointerCursor()} message:{Text("esta ação não pode ser desfeita.")}
+    }
+
+    private func card<Content:View>(_ title:String,@ViewBuilder content:() -> Content) -> some View {
+        VStack(alignment:.leading,spacing:8) {
+            Text(title).font(AppFont.serif(22)).tracking(-0.3).foregroundStyle(AppBrand.ink)
+            content()
+        }
+        .padding(20)
+        .frame(maxWidth:.infinity,alignment:.leading)
+        .tile()
+    }
+
+    private func note(_ text:String) -> some View {
+        Text(text).font(AppFont.sans(15)).foregroundStyle(AppBrand.inkSecondary)
     }
 
     private func newRecurring() { editing=RecurringExpense(id:0,description:"",category:"Outros",amount:0,dueDay:nil,paymentMethod:.pix,notes:"",active:true) }
@@ -225,12 +214,40 @@ struct SettingsView: View {
 }
 
 struct RecurringEditor:View {
-    @EnvironmentObject private var store:AppStore;@Environment(\.dismiss) private var dismiss;@State var item:RecurringExpense
+    @EnvironmentObject private var store:AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State var item:RecurringExpense
     var addToCurrentMonth=false
     private let categories=["Moradia","Carro","Saúde","Educação","Assinaturas","SaaS / Projetos","Lazer","Outros"]
-    var body:some View { BrandForm { TextField("Descrição",text:$item.description);DecimalField("Valor previsto",value:$item.amount);Picker("Categoria",selection:$item.category){ForEach(categories,id:\.self){Text($0)}};Picker("Pagamento",selection:$item.paymentMethod){ForEach(PaymentMethod.allCases){Text($0.rawValue).tag($0)}};OptionalIntField("Dia de vencimento",value:$item.dueDay);TextField("Observação",text:$item.notes,axis:.vertical).lineLimit(2...4);Toggle("Ativo",isOn:$item.active);Text(addToCurrentMonth ? "No mês atual, o lançamento será incluído como pendente. A mudança para “Na fatura” é manual; as demais formas serão pagas e descontadas do saldo." : "Alterações na recorrência valem para novos meses. Use “Sincronizar recorrentes” em Gastos para incluir novos itens no mês atual.").font(.caption).foregroundStyle(.secondary);EditorButtons(saveEnabled:canSave,save:save) }.editorSheet(item.id == 0 ? "Nova recorrência" : "Editar recorrência",width:450,saveEnabled:canSave,save:save) }
+    var body:some View {
+        BrandForm {
+            MetricField(title:"valor previsto",value:$item.amount)
+            Section {
+                TextField("descrição",text:$item.description)
+                Picker("categoria",selection:$item.category){ForEach(categories,id:\.self){Text($0.display)}}
+                Picker("pagamento",selection:$item.paymentMethod){ForEach(PaymentMethod.allCases){Text($0.rawValue.display).tag($0)}}
+                OptionalIntField("dia de vencimento",value:$item.dueDay)
+                TextField("observação",text:$item.notes,axis:.vertical).lineLimit(2...4)
+            }
+            Section { Toggle("ativo",isOn:$item.active) }
+            FormNote(addToCurrentMonth ? "no mês atual, o lançamento será incluído como pendente. a mudança para “na fatura” é manual; as demais formas serão pagas e descontadas do saldo." : "alterações na recorrência valem para novos meses. use “sincronizar recorrentes” em gastos para incluir novos itens no mês atual.")
+            EditorButtons(saveEnabled:canSave,save:save)
+        }
+        .editorSheet(item.id == 0 ? "nova recorrência" : "editar recorrência",width:450,saveEnabled:canSave,save:save)
+    }
     private var canSave: Bool { !item.description.isEmpty && item.amount >= 0 }
     private func save() { store.save(item,addToCurrentMonth:addToCurrentMonth);dismiss() }
+}
+
+private extension View {
+    /// A field inside a tile.
+    func brandField() -> some View {
+        textFieldStyle(.plain)
+            .font(AppFont.sans(15))
+            .padding(.horizontal,14)
+            .frame(minHeight:44)
+            .tile(cornerRadius:14,fill:AppBrand.well)
+    }
 }
 
 private extension View {

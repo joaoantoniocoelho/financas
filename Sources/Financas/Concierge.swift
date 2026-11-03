@@ -18,9 +18,9 @@ enum Concierge {
     static func greeting(name: String?, at date: Date = .now, calendar: Calendar = .current) -> String {
         let hour = calendar.component(.hour, from: date)
         let salutation = switch hour {
-        case 5..<12: "Bom dia"
-        case 12..<18: "Boa tarde"
-        default: "Boa noite"
+        case 5..<12: "bom dia"
+        case 12..<18: "boa tarde"
+        default: "boa noite"
         }
         guard let name, !name.isEmpty else { return "\(salutation)." }
         return "\(salutation), \(name)."
@@ -30,19 +30,19 @@ enum Concierge {
     static func insight(pendingCount: Int, pendingTotal: Double, salaryDays: Int?, hidden: Bool) -> String {
         if pendingCount > 0 {
             let bills = pendingCount == 1 ? "1 conta pendente" : "\(pendingCount) contas pendentes"
-            if hidden { return "Há \(bills) este mês." }
+            if hidden { return "há \(bills) este mês." }
             return pendingCount == 1
-                ? "Há 1 conta pendente, de \(AppFormat.money(pendingTotal))."
-                : "Há \(bills), somando \(AppFormat.money(pendingTotal))."
+                ? "há 1 conta pendente, de \(AppFormat.money(pendingTotal))."
+                : "há \(bills), somando \(AppFormat.money(pendingTotal))."
         }
         if let days = salaryDays {
             switch days {
-            case 0: return "O salário cai hoje."
-            case 1: return "O salário cai amanhã."
-            default: return "Faltam \(days) dias para o salário."
+            case 0: return "o salário cai hoje."
+            case 1: return "o salário cai amanhã."
+            default: return "faltam \(days) dias para o salário."
             }
         }
-        return "Tudo em dia por aqui."
+        return "tudo em dia por aqui."
     }
 }
 
@@ -64,7 +64,7 @@ struct Notice: Equatable, Identifiable {
     let id = UUID()
     let text: String
     var hiddenText: String?
-    var systemImage = "checkmark.circle.fill"
+    var systemImage = "checkmark"
 }
 
 /// Slides in when the store announces something, and leaves on its own.
@@ -75,19 +75,19 @@ struct NoticeToast: View {
     var body: some View {
         ZStack {
             if let notice = store.notice {
-                Label((hideAmounts ? notice.hiddenText : nil) ?? notice.text, systemImage: notice.systemImage)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.white)
-                    .labelStyle(NoticeLabelStyle())
-                    .padding(.horizontal, 16).padding(.vertical, 11)
-                    .background(AppBrand.forest.opacity(0.94), in: Capsule())
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.1)))
-                    .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
-                    .padding(.horizontal, 16).padding(.vertical, 12)
-                    .transition(.move(edge: Self.edge).combined(with: .opacity))
-                    .id(notice.id)
-                    .onTapGesture { store.notice = nil }
-                    .accessibilityAddTraits(.isStaticText)
+                HStack(spacing: 8) {
+                    Image(systemName: notice.systemImage).font(.system(size: 14))
+                    Text((hideAmounts ? notice.hiddenText : nil) ?? notice.text).lineLimit(2)
+                }
+                .font(AppFont.sans(14, .medium))
+                .foregroundStyle(AppBrand.ink)
+                .padding(.horizontal, 18).padding(.vertical, 11)
+                .glass(Capsule())
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .transition(.move(edge: Self.edge).combined(with: .opacity))
+                .id(notice.id)
+                .onTapGesture { store.notice = nil }
+                .accessibilityAddTraits(.isStaticText)
             }
         }
         .animation(.spring(duration: 0.4, bounce: 0.2), value: store.notice)
@@ -101,13 +101,4 @@ struct NoticeToast: View {
     static let alignment = Alignment.bottom
     private static let edge = Edge.bottom
     #endif
-}
-
-private struct NoticeLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 8) {
-            configuration.icon.foregroundStyle(AppBrand.mint)
-            configuration.title.lineLimit(2)
-        }
-    }
 }

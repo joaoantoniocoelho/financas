@@ -18,6 +18,14 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>UIAppFonts</key>
+	<array>
+		<string>FinancasFraunces-Display.ttf</string>
+		<string>FinancasFraunces-Mark.ttf</string>
+		<string>FinancasSans-Regular.ttf</string>
+		<string>FinancasSans-Medium.ttf</string>
+		<string>FinancasSans-SemiBold.ttf</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

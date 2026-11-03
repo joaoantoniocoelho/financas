@@ -1,44 +1,17 @@
 import SwiftUI
 #if os(macOS)
 import AppKit
-private typealias PlatformColor = NSColor
-#else
-import UIKit
-private typealias PlatformColor = UIColor
 #endif
-
-enum AppBrand {
-    static let accent = adaptive(light: PlatformColor(red: 0.035, green: 0.38, blue: 0.26, alpha: 1), dark: PlatformColor(red: 0.48, green: 0.77, blue: 0.59, alpha: 1))
-    static let evergreen = Color(red: 0.035, green: 0.38, blue: 0.26)
-    static let forest = Color(red: 0.055, green: 0.19, blue: 0.16)
-    static let mint = Color(red: 0.76, green: 0.91, blue: 0.64)
-    static let amber = adaptive(light: PlatformColor(red: 0.66, green: 0.36, blue: 0.12, alpha: 1), dark: PlatformColor(red: 0.91, green: 0.68, blue: 0.39, alpha: 1))
-    static let canvas = adaptive(light: PlatformColor(red: 0.96, green: 0.95, blue: 0.92, alpha: 1), dark: PlatformColor(red: 0.10, green: 0.13, blue: 0.12, alpha: 1))
-    static let surface = adaptive(light: PlatformColor(red: 1, green: 0.995, blue: 0.98, alpha: 1), dark: PlatformColor(red: 0.15, green: 0.18, blue: 0.17, alpha: 1))
-    private static func adaptive(light: PlatformColor, dark: PlatformColor) -> Color {
-        #if os(macOS)
-        Color(nsColor: NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
-        })
-        #else
-        Color(uiColor: UIColor { traits in traits.userInterfaceStyle == .dark ? dark : light })
-        #endif
-    }
-    static let chartColors: [Color] = [
-        accent,
-        Color(red: 0.15, green: 0.43, blue: 0.72),
-        Color(red: 0.51, green: 0.32, blue: 0.68),
-        Color(red: 0.84, green: 0.49, blue: 0.12),
-        Color(red: 0.78, green: 0.28, blue: 0.31),
-        Color(red: 0.08, green: 0.53, blue: 0.56)
-    ]
-}
 
 #if os(macOS)
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let store = AppStore()
     private let mainWindow = MainWindowController()
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        AppFont.register()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
@@ -67,7 +40,7 @@ final class MainWindowController: NSObject, ObservableObject, NSWindowDelegate {
                 ContentView()
             }
                 .environmentObject(store)
-                .tint(AppBrand.accent)
+                .tint(AppBrand.accentInk)
                 .frame(minWidth: 960, minHeight: 620)
             let hostingController = NSHostingController(rootView: content)
             let window = NSWindow(contentViewController: hostingController)
@@ -124,7 +97,7 @@ private struct LaunchScreenView<Content: View>: View {
             withAnimation(.easeOut(duration: 0.25)) { isShowingSplash = false }
         }
         .task {
-            try? await Task.sleep(for: .seconds(skip ? 0 : (reduceMotion ? 1.2 : SplashView.duration + 0.45)))
+            try? await Task.sleep(for: .seconds(skip ? 0 : (reduceMotion ? 1.0 : SplashView.duration + 0.3)))
             guard !Task.isCancelled, SplashView.frozenTime == nil else { return }
             withAnimation(.easeInOut(duration: reduceMotion ? 0.3 : 0.45)) {
                 isShowingSplash = false
@@ -144,7 +117,7 @@ struct FinancasApp: App {
                 appDelegate.showMainWindow()
             }
             .environmentObject(appDelegate.store)
-            .tint(AppBrand.accent)
+            .tint(AppBrand.accentInk)
         } label: {
             Image(nsImage: AppBrand.menuBarIcon)
                 .accessibilityLabel("Finanças")
@@ -165,7 +138,7 @@ struct FinancasApp: App {
             }
             .environmentObject(store)
             .environmentObject(router)
-            .tint(AppBrand.accent)
+            .tint(AppBrand.accentInk)
             .onOpenURL { router.open($0) }
         }
     }

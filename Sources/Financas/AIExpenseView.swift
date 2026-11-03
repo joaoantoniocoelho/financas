@@ -14,7 +14,7 @@ struct AIExpenseView: View {
     @State private var busy = false
     @State private var saving = false
     @State private var mode: Mode = .menu
-    @State private var messages = [Message(text: "Olá! Posso ajudar você a registrar seus gastos. O que vamos fazer?")]
+    @State private var messages = [Message(text: "oi. posso ajudar você a registrar seus gastos. o que vamos fazer?")]
     @State private var destination: BudgetMonth?
     @FocusState private var composerFocused: Bool
 
@@ -47,73 +47,100 @@ struct AIExpenseView: View {
         }
     }
 
+    private var pose: Ichiro.Pose {
+        if busy { return .thinking }
+        switch mode {
+        case .menu: return .greeting
+        case .capture, .missing: return .thinking
+        case .review: return .talking
+        case .completed: return .idle
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Image(systemName: "bubble.left.and.bubble.right.fill").foregroundStyle(AppBrand.accent)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Assistente Finanças").font(.headline)
-                    Text((destination ?? month).title).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button { task?.cancel(); isPresented = false } label: {
-                    Image(systemName: returnsToOverview ? "arrow.uturn.backward" : "xmark").frame(width: 28, height: 28)
-                }.buttonStyle(.plain).pointerCursor()
-                    .help(returnsToOverview ? "Voltar à visão rápida" : "Fechar conversa")
-                    .accessibilityLabel(returnsToOverview ? "Voltar à visão rápida" : "Fechar conversa")
-            }.padding(16)
-            Divider()
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        ForEach(messages) { message in
-                            HStack {
-                                if message.fromUser { Spacer(minLength: 35) }
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(message.fromUser ? "Você" : "Assistente").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                                    Text(message.text).font(.callout).textSelection(.enabled)
-                                }
-                                .padding(12)
-                                .background(message.fromUser ? AppBrand.accent.opacity(0.18) : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
-                                if !message.fromUser { Spacer(minLength: 25) }
-                            }
-                        }
-                        if busy {
-                            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Estou organizando seus gastos…").font(.caption).foregroundStyle(.secondary) }
-                        } else {
-                            actions
-                        }
-                        Color.clear.frame(height: 1).id("latest")
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(messages) { message in
+                        Text(message.text)
+                            .font(AppFont.sans(15))
+                            .textSelection(.enabled)
+                            .padding(.horizontal, 15).padding(.vertical, 11)
+                            .foregroundStyle(message.fromUser ? AppBrand.canvas : AppBrand.ink)
+                            .background(message.fromUser ? AppBrand.ink : AppBrand.tile, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .frame(maxWidth: 310, alignment: message.fromUser ? .trailing : .leading)
+                            .frame(maxWidth: .infinity, alignment: message.fromUser ? .trailing : .leading)
                     }
-                    .padding(16)
+                    if busy {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("estou organizando seus gastos…").font(AppFont.caption).foregroundStyle(AppBrand.inkMuted)
+                        }
+                    } else {
+                        actions
+                    }
+                    Color.clear.frame(height: 1).id("latest")
                 }
-                .onChange(of: messages.count) { _, _ in withAnimation { proxy.scrollTo("latest", anchor: .bottom) } }
-                .onChange(of: busy) { _, _ in withAnimation { proxy.scrollTo("latest", anchor: .bottom) } }
+                .padding(16)
             }
-            Divider()
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .bottom, spacing: 10) {
-                    TextField(acceptsText ? "Digite sua mensagem…" : "Escolha uma opção acima", text: $text, axis: .vertical)
-                        .lineLimit(1...4).textFieldStyle(.plain).focused($composerFocused)
-                        .disabled(!acceptsText || busy).onSubmit(send)
-                    Button(action: send) {
-                        Image(systemName: "arrow.up.circle.fill").font(.system(size: 26)).foregroundStyle(AppBrand.accent)
-                    }.buttonStyle(.plain).pointerCursor().disabled(!canSend).help("Enviar mensagem")
-                }
-                if text.count > 4000 { Text("Use até 4.000 caracteres por mensagem.").font(.caption).foregroundStyle(.red) }
-            }.padding(14)
+            .safeAreaInset(edge: .top, spacing: 0) { header }
+            .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+            .onChange(of: messages.count) { _, _ in withAnimation { proxy.scrollTo("latest", anchor: .bottom) } }
+            .onChange(of: busy) { _, _ in withAnimation { proxy.scrollTo("latest", anchor: .bottom) } }
         }
         #if os(macOS)
         .frame(width: panelWidth, height: 540)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
-        .clipShape(RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.primary.opacity(0.1)))
-        .shadow(radius: 18, y: 8)
+        .background { BrandBackground() }
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .shadow(color: .black.opacity(0.2), radius: 24, y: 12)
         #else
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { BrandBackground() }
         #endif
         .onDisappear { task?.cancel() }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Ichiro(pose: pose).frame(width: 48, height: 48)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("ichiro").font(AppFont.serif(22)).foregroundStyle(AppBrand.ink)
+                Text((destination ?? month).displayTitle).font(AppFont.caption).foregroundStyle(AppBrand.inkMuted)
+            }
+            Spacer()
+            GlassIconButton(
+                title: returnsToOverview ? "voltar à visão rápida" : "fechar conversa",
+                systemImage: returnsToOverview ? "arrow.uturn.backward" : "xmark"
+            ) { task?.cancel(); isPresented = false }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+    }
+
+    private var composer: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if text.count > 4000 { Text("use até 4.000 caracteres por mensagem.").font(AppFont.caption).foregroundStyle(AppBrand.error) }
+            GlassGroup {
+                HStack(alignment: .bottom, spacing: 8) {
+                    TextField(acceptsText ? "digite sua mensagem…" : "escolha uma opção acima", text: $text, axis: .vertical)
+                        .font(AppFont.sans(15))
+                        .lineLimit(1...4).textFieldStyle(.plain).focused($composerFocused)
+                        .disabled(!acceptsText || busy).onSubmit(send)
+                        .padding(.horizontal, 18).padding(.vertical, 12)
+                        .frame(minHeight: 44)
+                        .glass(RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: false)
+                    Button(action: send) {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(canSend ? AppBrand.onAccent : AppBrand.inkSecondary)
+                            .frame(width: 44, height: 44)
+                            .glass(Circle(), tint: canSend ? AppBrand.accent : nil)
+                    }
+                    .buttonStyle(PressableStyle()).pointerCursor().disabled(!canSend)
+                    .help("enviar mensagem").accessibilityLabel("enviar mensagem")
+                }
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
     }
 
     private var acceptsText: Bool {
@@ -124,43 +151,85 @@ struct AIExpenseView: View {
     @ViewBuilder private var actions: some View {
         switch mode {
         case .menu, .completed:
-            Button("Registrar saída", systemImage: "arrow.up.circle") {
+            Button("registrar saída") {
                 destination = month
                 drafts = []; saving = false; text = ""; mode = .capture
-                append("Registrar saída", user: true)
-                append("Me conte o que você gastou. Inclua valor, pagamento e data. Pode enviar vários gastos juntos.\n\nPor exemplo: Gastei 42,90 no almoço no pix e 89 de Uber no cartão ontem.")
+                append("registrar saída", user: true)
+                append("me conte o que você gastou. inclua valor, pagamento e data. pode enviar vários gastos juntos.\n\npor exemplo: gastei 42,90 no almoço no pix e 89 de Uber no cartão ontem.")
                 composerFocused = true
             }
-            .buttonStyle(.bordered).pointerCursor()
+            .brandAction()
         case .review:
             VStack(alignment: .leading, spacing: 10) {
-                ForEach($drafts) { $draft in
-                    Toggle("\(draft.description): já incluído no saldo inicial", isOn: $draft.includedInInitialBalance).font(.caption)
+                VStack(spacing: 0) {
+                    ForEach($drafts) { $draft in
+                        EntryRow(
+                            title: draft.description,
+                            detail: "\(draft.category.display) · \(draft.payment.display) · \(draft.date.map(AppFormat.date.string) ?? "sem data")",
+                            amount: AppFormat.money(draft.decimal.map { NSDecimalNumber(decimal: $0).doubleValue } ?? 0),
+                            action: {}
+                        )
+                        .disabled(true)
+                        Toggle("já incluído no saldo inicial", isOn: $draft.includedInInitialBalance)
+                            .font(AppFont.sans(15)).tint(AppBrand.accent)
+                            .padding(.bottom, 8)
+                        Rectangle().fill(AppBrand.line).frame(height: 0.5)
+                    }
+                    HStack {
+                        Text("total").font(AppFont.rowTitle)
+                        Spacer()
+                        Text(AppFormat.money(NSDecimalNumber(decimal: drafts.compactMap(\.decimal).reduce(0, +)).doubleValue)).font(AppFont.serif(24))
+                    }
+                    .foregroundStyle(AppBrand.ink)
+                    .frame(minHeight: 52)
                 }
-                HStack {
-                    Button("Confirmar e salvar", action: save).buttonStyle(.borderedProminent).pointerCursor().disabled(saving || drafts.isEmpty || !drafts.allSatisfy(\.valid))
-                    Button("Corrigir") {
-                        append("Quero corrigir os gastos.", user: true)
-                        append("Envie novamente a lista completa com as correções. Vou substituir a proposta e pedir sua confirmação antes de salvar.")
+                .padding(.horizontal, 16)
+                .tile(cornerRadius: 24)
+                Text("cartão vai para a fatura; os outros pagamentos são descontados do saldo, exceto os já incluídos no saldo inicial. posso salvar?")
+                    .font(AppFont.sans(15)).foregroundStyle(AppBrand.ink)
+                    .padding(.horizontal, 15).padding(.vertical, 11)
+                    .background(AppBrand.tile, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                HStack(spacing: 8) {
+                    Button("confirmar e salvar", action: save).brandAction(.primary).disabled(saving || drafts.isEmpty || !drafts.allSatisfy(\.valid))
+                    Button("corrigir") {
+                        append("quero corrigir os gastos.", user: true)
+                        append("envie novamente a lista completa com as correções. vou substituir a proposta e pedir sua confirmação antes de salvar.")
                         drafts = []; mode = .capture; composerFocused = true
                     }
+                    .brandAction()
                 }
-                Button("Cancelar lançamento", action: cancel).pointerCursor()
+                cancelButton
             }
         case .missing(_, .payment):
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(PaymentMethod.allCases) { method in Button(method.rawValue) { text = method.rawValue; send() }.buttonStyle(.bordered).pointerCursor() }
-                Button("Cancelar lançamento", action: cancel).pointerCursor()
+            VStack(alignment: .leading, spacing: 8) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { paymentButtons }
+                    VStack(alignment: .leading, spacing: 8) { paymentButtons }
+                }
+                cancelButton
             }
         case .capture, .missing:
-            Button("Cancelar lançamento", action: cancel).font(.caption).pointerCursor()
+            cancelButton
         }
+    }
+
+    @ViewBuilder private var paymentButtons: some View {
+        ForEach(PaymentMethod.allCases) { method in
+            Button(method.rawValue.display) { text = method.rawValue; send() }.brandAction()
+        }
+    }
+
+    private var cancelButton: some View {
+        Button("cancelar lançamento", action: cancel)
+            .font(AppFont.sans(14)).foregroundStyle(AppBrand.inkSecondary)
+            .buttonStyle(.plain).pointerCursor()
+            .frame(minHeight: 44)
     }
 
     private func append(_ value: String, user: Bool = false) { messages.append(Message(text: value, fromUser: user)) }
     private func cancel() {
-        append("Cancelar lançamento", user: true)
-        append("Tudo bem. Nenhum lançamento foi salvo. Posso ajudar com uma nova saída.")
+        append("cancelar lançamento", user: true)
+        append("tudo bem. nenhum lançamento foi salvo. posso ajudar com uma nova saída.")
         drafts = []; text = ""; mode = .menu
     }
 
@@ -177,16 +246,16 @@ struct AIExpenseView: View {
             case .amount:
                 var candidate = drafts[index]
                 candidate.amount = input
-                guard candidate.decimal != nil else { append("Digite um valor positivo como 42,90, sem símbolos ou cálculos."); return }
+                guard candidate.decimal != nil else { append("digite um valor positivo como 42,90, sem símbolos ou cálculos."); return }
                 drafts[index].amount = input
             case .payment:
                 let methods = Set(ExpenseExtraction(text: input).payments.map(\.value))
-                guard let method = PaymentMethod(rawValue: input)?.rawValue ?? (methods.count == 1 ? methods.first : nil) else { append("Escolha uma das formas de pagamento acima."); return }
+                guard let method = PaymentMethod(rawValue: input)?.rawValue ?? (methods.count == 1 ? methods.first : nil) else { append("escolha uma das formas de pagamento acima."); return }
                 drafts[index].payment = method
             case .date:
                 let dates = Set(ExpenseExtraction(text: input).dates.map(\.value))
                 let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.dateFormat = "yyyy-MM-dd"
-                guard dates.count == 1, let value = dates.first, let date = formatter.date(from: value) else { append("Informe uma data como 15/09/2026, hoje ou ontem."); return }
+                guard dates.count == 1, let value = dates.first, let date = formatter.date(from: value) else { append("informe uma data como 15/09/2026, hoje ou ontem."); return }
                 drafts[index].date = date
             }
             advance()
@@ -206,20 +275,16 @@ struct AIExpenseView: View {
                 mode = .missing(index, field)
                 let question: String
                 switch field {
-                case .description: question = "Qual é a descrição deste gasto?"
-                case .amount: question = "Qual foi o valor de \(draft.description)?"
-                case .payment: question = "Como você pagou \(draft.description)?"
-                case .date: question = "Em que dia você gastou com \(draft.description)?"
+                case .description: question = "qual é a descrição deste gasto?"
+                case .amount: question = "qual foi o valor de \(draft.description)?"
+                case .payment: question = "como você pagou \(draft.description)?"
+                case .date: question = "em que dia você gastou com \(draft.description)?"
                 }
                 append(question); composerFocused = true; return
             }
         }
         mode = .review
-        let summary = drafts.map { draft in
-            "• \(draft.description): \(AppFormat.money(NSDecimalNumber(decimal: draft.decimal!).doubleValue))\n  \(draft.category) · \(draft.payment) · \(AppFormat.date.string(from: draft.date!))"
-        }.joined(separator: "\n\n")
-        let total = NSDecimalNumber(decimal: drafts.compactMap(\.decimal).reduce(0, +)).doubleValue
-        append("Confira o que vou registrar em \((destination ?? month).title):\n\n\(summary)\n\nTotal: \(AppFormat.money(total))\n\nCartão vai para a fatura; os outros pagamentos são descontados do saldo, exceto os já incluídos no saldo inicial. Posso salvar?")
+        append("confira o que vou registrar em \((destination ?? month).displayTitle).")
     }
 
     private func extract(_ input: String) {
@@ -240,10 +305,10 @@ struct AIExpenseView: View {
                           category: item.category, payment: item.payment,
                           date: extraction.dates.first { $0.id == item.dateID }.flatMap { formatter.date(from: $0.value) })
                 }
-                if drafts.isEmpty { append("Não encontrei gastos realizados nessa mensagem. Me conte a descrição e o valor do que você gastou.") }
+                if drafts.isEmpty { append("não encontrei gastos realizados nessa mensagem. me conte a descrição e o valor do que você gastou.") }
                 else { advance() }
             } catch {
-                if !Task.isCancelled { append("Não consegui interpretar agora: \(error.localizedDescription)\nVocê pode enviar a mensagem novamente para tentar.") }
+                if !Task.isCancelled { append("não consegui interpretar agora: \(error.localizedDescription)\nvocê pode enviar a mensagem novamente para tentar.") }
             }
         }
     }
@@ -251,15 +316,15 @@ struct AIExpenseView: View {
     private func save() {
         guard !saving, !drafts.isEmpty, drafts.allSatisfy(\.valid) else { return }
         saving = true
-        append("Confirmar e salvar", user: true)
+        append("confirmar e salvar", user: true)
         do {
             try store.saveExpenseBatch(drafts.map { $0.expense(monthID: (destination ?? month).id) })
-            append("Pronto! Salvei \(drafts.count) lançamento(s) em \((destination ?? month).title). Quer registrar outra saída?")
+            append("pronto. salvei \(drafts.count) \(drafts.count == 1 ? "lançamento" : "lançamentos") em \((destination ?? month).displayTitle). quer registrar outra saída?")
             mode = .completed
             drafts = []
         } catch {
             saving = false
-            append("Nenhum lançamento foi salvo: \(error.localizedDescription)\nVocê pode tentar confirmar novamente.")
+            append("nenhum lançamento foi salvo: \(error.localizedDescription)\nvocê pode tentar confirmar novamente.")
         }
     }
 }

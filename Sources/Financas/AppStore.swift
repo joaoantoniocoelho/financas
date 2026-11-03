@@ -118,12 +118,12 @@ final class AppStore: ObservableObject {
             let next = base.month == 12 ? (base.year + 1, 1) : (base.year, base.month + 1)
             selectedMonthID = try database.createMonth(year: next.0, month: next.1)
             months = try database.months(); try reloadMonth()
-            if let month = selectedMonth { announce("\(month.title) pronto, já com suas contas fixas.", systemImage: "calendar.badge.checkmark") }
+            if let month = selectedMonth { announce("\(month.displayTitle) pronto, já com suas contas fixas.", systemImage: "calendar.badge.checkmark") }
         }
     }
 
     func saveMonth(_ value: BudgetMonth) {
-        if perform({ try database.updateMonth(value); reloadAll() }) { announce("Saldos atualizados.") }
+        if perform({ try database.updateMonth(value); reloadAll() }) { announce("saldos atualizados.") }
     }
     func deleteCurrentMonth() {
         guard let id = selectedMonthID else { return }
@@ -132,15 +132,15 @@ final class AppStore: ObservableObject {
     func save(_ value: Income) {
         guard perform({ try database.saveIncome(value); try refreshCurrentMonth() }) else { return }
         if value.id == 0 {
-            announce("Anotado: \(AppFormat.money(value.amount)) de \(value.description).", hidden: "Entrada anotada: \(value.description).")
-        } else { announce("Alterações salvas.") }
+            announce("anotado: \(AppFormat.money(value.amount)) de \(value.description).", hidden: "entrada anotada: \(value.description).")
+        } else { announce("alterações salvas.") }
     }
     func delete(_ value: Income) { perform { try database.deleteIncome(value.id); try refreshCurrentMonth() } }
     func save(_ value: Expense) {
         guard perform({ try database.saveExpense(value); try refreshCurrentMonth() }) else { return }
         if value.id == 0 {
-            announce("Anotado: \(AppFormat.money(value.amount)) em \(value.category).", hidden: "Anotado em \(value.category).")
-        } else { announce("Alterações salvas.") }
+            announce("anotado: \(AppFormat.money(value.amount)) em \(value.category.display).", hidden: "anotado em \(value.category.display).")
+        } else { announce("alterações salvas.") }
     }
     func saveExpenseBatch(_ values: [Expense]) throws {
         try database.saveExpenseBatch(values)
@@ -151,24 +151,24 @@ final class AppStore: ObservableObject {
     func delete(_ value: Investment) { perform { try database.deleteInvestment(value.id); try refreshCurrentMonth() } }
     func save(_ value:InvestmentMovement) {
         guard perform({ try database.saveInvestmentMovement(value); try refreshCurrentMonth() }) else { return }
-        guard value.id == 0 else { announce("Alterações salvas."); return }
+        guard value.id == 0 else { announce("alterações salvas."); return }
         let fund = investmentFunds.first { $0.id == value.fundID }?.name ?? "fundo"
         let amount = AppFormat.money(value.amount)
         switch value.kind {
-        case .contribution: announce("Aporte de \(amount) em \(fund). Seu dinheiro trabalhando.", hidden: "Aporte registrado em \(fund).", systemImage: "arrow.up.circle.fill")
-        case .withdrawal: announce("Resgate de \(amount) de \(fund) registrado.", hidden: "Resgate registrado de \(fund).", systemImage: "arrow.down.circle.fill")
+        case .contribution: announce("aporte de \(amount) em \(fund). seu dinheiro trabalhando.", hidden: "aporte registrado em \(fund).", systemImage: "arrow.up.circle.fill")
+        case .withdrawal: announce("resgate de \(amount) de \(fund) registrado.", hidden: "resgate registrado de \(fund).", systemImage: "arrow.down.circle.fill")
         }
     }
     func delete(_ value:InvestmentMovement) { perform { try database.deleteInvestmentMovement(value.id); try refreshCurrentMonth() } }
     func saveMonthlyInvestmentGoal(_ value: Double) {
-        if perform({ try database.setMonthlyInvestmentGoal(value); monthlyInvestmentGoal = value }) { announce("Meta mensal atualizada.", systemImage: "target") }
+        if perform({ try database.setMonthlyInvestmentGoal(value); monthlyInvestmentGoal = value }) { announce("meta mensal atualizada.", systemImage: "target") }
     }
     /// Throws so the editor sheet can show the problem (e.g. a duplicate name) without closing.
     func save(_ value:InvestmentFund) throws {
         try database.saveInvestmentFund(value)
         investmentFunds = try database.investmentFunds()
         let name = value.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        announce(value.id == 0 ? "\(name) agora faz parte dos seus investimentos." : "Alterações salvas.")
+        announce(value.id == 0 ? "\(name) agora faz parte dos seus investimentos." : "alterações salvas.")
     }
     func delete(_ value:InvestmentFund) { perform { try database.deleteInvestmentFund(value.id); investmentFunds = try database.investmentFunds() } }
     func save(_ value: RecurringExpense, addToCurrentMonth: Bool = false) {
@@ -185,18 +185,18 @@ final class AppStore: ObservableObject {
             recurring = try database.recurringExpenses()
             try refreshCurrentMonth()
         }
-        if saved { announce(value.id == 0 ? "\(value.description) entrou nas suas contas de todo mês." : "Alterações salvas.") }
+        if saved { announce(value.id == 0 ? "\(value.description) entrou nas suas contas de todo mês." : "alterações salvas.") }
     }
     func delete(_ value: RecurringExpense) { perform { try database.deleteRecurring(value.id); recurring = try database.recurringExpenses() } }
     func syncRecurring() { guard let id=selectedMonthID else{return}; perform { try database.instantiateRecurring(monthID:id); try reloadMonth() } }
     func payInvoice() {
         guard let id=selectedMonthID else{return}
-        if perform({ try database.payInvoice(monthID:id); try refreshCurrentMonth() }) { announce("Fatura paga. Cartão em dia.", systemImage: "creditcard.fill") }
+        if perform({ try database.payInvoice(monthID:id); try refreshCurrentMonth() }) { announce("fatura paga. cartão em dia.", systemImage: "creditcard.fill") }
     }
     func prepayInvoice(amount: Double) {
         guard let id=selectedMonthID else{return}
         if perform({ try database.prepayInvoice(monthID:id, amount:amount); try refreshCurrentMonth() }) {
-            announce("Adiantei \(AppFormat.money(amount)) da fatura.", hidden: "Adiantamento da fatura registrado.", systemImage: "creditcard.fill")
+            announce("adiantei \(AppFormat.money(amount)) da fatura.", hidden: "adiantamento da fatura registrado.", systemImage: "creditcard.fill")
         }
     }
 
@@ -209,15 +209,15 @@ final class AppStore: ObservableObject {
         perform {
             if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
             try FileManager.default.copyItem(at: database.url, to: url)
-            announce("Backup salvo. Seus dados estão guardados.", systemImage: "externaldrive.fill.badge.checkmark")
+            announce("backup salvo. seus dados estão guardados.", systemImage: "externaldrive.fill.badge.checkmark")
         }
     }
     func importBackup(from url: URL) {
-        if perform({ try database.replaceDatabase(with: url); reloadAll(selectLatest: true) }) { announce("Backup importado. Tudo no lugar.", systemImage: "externaldrive.fill.badge.checkmark") }
+        if perform({ try database.replaceDatabase(with: url); reloadAll(selectLatest: true) }) { announce("backup importado. tudo no lugar.", systemImage: "externaldrive.fill.badge.checkmark") }
     }
 
     /// Shows a short confirmation that goes away by itself.
-    func announce(_ text: String, hidden: String? = nil, systemImage: String = "checkmark.circle.fill") {
+    func announce(_ text: String, hidden: String? = nil, systemImage: String = "checkmark") {
         let value = Notice(text: text, hiddenText: hidden, systemImage: systemImage)
         notice = value
         Task { @MainActor [weak self] in

@@ -7,7 +7,7 @@ let package = Package(
     products: [.executable(name: "Financas", targets: ["Financas"])],
     targets: [
         .systemLibrary(name: "CSQLite"),
-        .executableTarget(name: "Financas", dependencies: ["CSQLite"]),
+        .executableTarget(name: "Financas", dependencies: ["CSQLite"], resources: [.copy("Fonts"), .copy("Art")]),
         .testTarget(name: "FinancasTests", dependencies: ["Financas"])
     ]
 )

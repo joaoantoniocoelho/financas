@@ -1,0 +1,8 @@
+Fraunces: Copyright 2020 The Fraunces Project Authors (github.com/undercasetype/Fraunces).
+IBM Plex Sans: Copyright 2019 IBM Corp., with Reserved Font Name "Plex".
+
+The FinancasFraunces and FinancasSans files are static instances generated from
+those fonts. They carry their own family names to respect the Reserved Font Name.
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+The license is available with a FAQ at: https://openfontlicense.org

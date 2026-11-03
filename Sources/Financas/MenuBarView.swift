@@ -59,18 +59,17 @@ struct MenuBarView: View {
                 Divider()
                 quickActions(month)
             } else {
-                ContentUnavailableView(
-                    "Vamos começar?",
-                    systemImage: "calendar",
-                    description: Text("Crie o primeiro mês e eu organizo o resto.")
-                )
+                VStack(spacing: 6) {
+                    Ichiro(pose: .sleeping).frame(width: 72, height: 72)
+                    Text.titled("vamos começar", mark: "?").font(AppFont.serif(22)).foregroundStyle(AppBrand.ink)
+                    Text("crie o primeiro mês e eu organizo o resto.").font(AppFont.caption).foregroundStyle(AppBrand.inkSecondary)
+                }
                 .frame(maxWidth: .infinity, minHeight: 120)
 
-                Button("Criar primeiro mês", systemImage: "plus") {
+                Button("criar primeiro mês") {
                     store.createNextMonth()
                 }
-                .brandAction(prominent: true)
-                .frame(maxWidth: .infinity)
+                .brandAction(.primary, fullWidth: true)
             }
 
             Divider()
@@ -85,15 +84,15 @@ struct MenuBarView: View {
         .sheet(item: $editingExpense) { ExpenseEditor(item: $0) }
         .sheet(item: $editingIncome) { IncomeEditor(item: $0) }
         .alert(
-            "Não consegui concluir isso",
+            "não consegui concluir isso.",
             isPresented: Binding(
                 get: { store.errorMessage != nil },
                 set: { if !$0 { store.errorMessage = nil } }
             )
         ) {
-            Button("OK") { store.errorMessage = nil }.pointerCursor()
+            Button("ok") { store.errorMessage = nil }.pointerCursor()
         } message: {
-            Text(store.errorMessage ?? "Erro desconhecido")
+            Text(store.errorMessage ?? "erro desconhecido")
         }
     }
 
@@ -101,40 +100,40 @@ struct MenuBarView: View {
         HStack(spacing: MenuBarLayout.headerSpacing) {
             BrandMark().frame(width: MenuBarLayout.markSize, height: MenuBarLayout.markSize)
             VStack(alignment: .leading, spacing: MenuBarLayout.titleStackSpacing) {
-                Text("Finanças").font(.system(size: MenuBarLayout.titleSize, weight: .semibold, design: .serif))
-                Text(Concierge.greeting(name: Concierge.displayName(stored: userName))).font(.caption).foregroundStyle(.secondary)
+                Text.titled("finanças").font(AppFont.serif(MenuBarLayout.titleSize)).foregroundStyle(AppBrand.ink)
+                Text(Concierge.greeting(name: Concierge.displayName(stored: userName))).font(AppFont.caption).foregroundStyle(AppBrand.inkMuted)
             }
             Spacer(minLength: 8)
             Button {
                 hideAmounts.toggle()
             } label: {
                 Image(systemName: hideAmounts ? "eye.slash" : "eye")
+                    .foregroundStyle(AppBrand.ink)
                     .frame(minWidth: MenuBarLayout.clickTarget, minHeight: MenuBarLayout.clickTarget)
             }
-            .brandAction()
-            .controlSize(.small)
-            .help(hideAmounts ? "Mostrar valores" : "Ocultar valores")
+            .buttonStyle(.plain).pointerCursor()
+            .help(hideAmounts ? "mostrar valores" : "ocultar valores")
         }
     }
 
     private var monthPicker: some View {
         HStack(spacing: 10) {
-            monthStepButton(offset: -1, symbol: "chevron.left", help: "Mês anterior")
+            monthStepButton(offset: -1, symbol: "chevron.left", help: "mês anterior")
             Text(monthStepperLabel)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
+                .font(AppFont.sans(14, .medium))
+                .foregroundStyle(AppBrand.inkSecondary)
                 .frame(maxWidth: .infinity)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
-                .accessibilityLabel("Mês")
-                .accessibilityValue(store.selectedMonth?.title ?? "")
-            monthStepButton(offset: 1, symbol: "chevron.right", help: "Próximo mês")
+                .accessibilityLabel("mês")
+                .accessibilityValue(store.selectedMonth?.displayTitle ?? "")
+            monthStepButton(offset: 1, symbol: "chevron.right", help: "próximo mês")
         }
         .frame(minHeight: MenuBarLayout.monthStepperHeight)
     }
 
     private var monthStepperLabel: String {
-        store.selectedMonth?.title.lowercased(with: Locale(identifier: "pt_BR")) ?? ""
+        store.selectedMonth?.displayTitle ?? ""
     }
 
     private func monthStepButton(offset: Int, symbol: String, help: String) -> some View {
@@ -145,7 +144,7 @@ struct MenuBarView: View {
         } label: {
             Image(systemName: symbol)
                 .font(.system(size: MenuBarLayout.monthStepperChevronSize, weight: .semibold))
-                .foregroundStyle(enabled ? AppBrand.accent : .secondary)
+                .foregroundStyle(enabled ? AppBrand.ink : AppBrand.inkMuted)
                 .frame(width: MenuBarLayout.clickTarget, height: MenuBarLayout.clickTarget)
                 .contentShape(Rectangle())
         }
@@ -166,25 +165,23 @@ struct MenuBarView: View {
 
     private func balanceCard(_ month: BudgetMonth) -> some View {
         VStack(alignment: .leading, spacing: MenuBarLayout.balanceSpacing) {
-            Label("Saldo atual", systemImage: "wallet.pass")
-                .font(.caption)
-                .foregroundStyle(AppBrand.mint)
+            Text("saldo atual").font(AppFont.eyebrow).foregroundStyle(AppBrand.inkMuted)
             Text(AppFormat.money(month.currentBalance, hidden: hideAmounts))
-                .font(.title.bold())
-                .monospacedDigit()
-                .foregroundStyle(.white)
+                .font(AppFont.serif(34))
+                .foregroundStyle(AppBrand.ink)
+                .lineLimit(1).minimumScaleFactor(0.7)
         }
         .padding(.horizontal, MenuBarLayout.balancePaddingH)
         .padding(.vertical, MenuBarLayout.balancePaddingV)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppBrand.forest, in: RoundedRectangle(cornerRadius: MenuBarLayout.balanceCorner, style: .continuous))
+        .tile(cornerRadius: MenuBarLayout.balanceCorner)
     }
 
     private var totals: some View {
         MenuBarInfoRow(
             icon: "clock",
-            title: "Pendentes",
-            detail: "Pendentes: \(AppFormat.money(store.totals.pending, hidden: hideAmounts)) • Na fatura: \(AppFormat.money(store.totals.invoice, hidden: hideAmounts))",
+            title: "pendentes",
+            detail: "a pagar \(AppFormat.money(store.totals.pending, hidden: hideAmounts)) · na fatura \(AppFormat.money(store.totals.invoice, hidden: hideAmounts))",
             amount: store.totals.pending + store.totals.invoice,
             hidden: hideAmounts
         )
@@ -193,8 +190,8 @@ struct MenuBarView: View {
     private func nextSalary(_ salary: NextSalary) -> some View {
         MenuBarInfoRow(
             icon: "calendar.badge.clock",
-            title: "Próxima entrada fixa",
-            detail: salary.days == 0 ? "Hoje" : "Em \(salary.days) \(salary.days == 1 ? "dia" : "dias")",
+            title: "próxima entrada fixa",
+            detail: salary.days == 0 ? "hoje" : "em \(salary.days) \(salary.days == 1 ? "dia" : "dias")",
             amount: salary.amount,
             hidden: hideAmounts
         )
@@ -202,34 +199,24 @@ struct MenuBarView: View {
 
     private func quickActions(_ month: BudgetMonth) -> some View {
         HStack(spacing: MenuBarLayout.actionSpacing) {
-            Button {
+            Button("nova saída") {
                 editingExpense = Expense(
                     id: 0, monthID: month.id, recurringID: nil, date: .now,
                     description: "", category: "Outros", amount: 0,
                     paymentMethod: .pix, status: .pending,
                     competenceYear: nil, competenceMonth: nil, notes: "", isRecurring: false
                 )
-            } label: {
-                Label("Nova saída", systemImage: "minus.circle")
-                    .font(.callout.weight(.medium))
-                    .frame(maxWidth: .infinity, minHeight: MenuBarLayout.actionMinHeight)
             }
-            .buttonStyle(.plain).pointerCursor()
-            .brandSurface(cornerRadius: MenuBarLayout.actionCorner)
+            .brandAction(fullWidth: true)
 
-            Button {
+            Button("nova entrada") {
                 editingIncome = Income(
                     id: 0, monthID: month.id, date: .now, description: "",
                     category: "Outros", amount: 0, expectedDay: nil,
                     status: .pending, isFixed: false
                 )
-            } label: {
-                Label("Nova entrada", systemImage: "plus.circle")
-                    .font(.callout.weight(.medium))
-                    .frame(maxWidth: .infinity, minHeight: MenuBarLayout.actionMinHeight)
             }
-            .buttonStyle(.plain).pointerCursor()
-            .brandSurface(cornerRadius: MenuBarLayout.actionCorner)
+            .brandAction(fullWidth: true)
         }
     }
 
@@ -237,7 +224,7 @@ struct MenuBarView: View {
         HStack(spacing: 8) {
             Button(action: openMainWindow) {
                 Label {
-                    Text("Abrir Finanças")
+                    Text("abrir finanças")
                 } icon: {
                     BrandMark()
                         .frame(width: MenuBarLayout.footerIconSize, height: MenuBarLayout.footerIconSize)
@@ -245,15 +232,16 @@ struct MenuBarView: View {
                 }
             }
             .buttonStyle(.plain).pointerCursor()
-            .font(.callout)
+            .font(AppFont.sans(14))
+            .foregroundStyle(AppBrand.ink)
             .frame(minHeight: MenuBarLayout.clickTarget)
             Spacer(minLength: 8)
             Menu {
-                Button("Novo mês", systemImage: "calendar.badge.plus") {
+                Button("novo mês", systemImage: "plus") {
                     store.createNextMonth()
                 }
                 Divider()
-                Button("Encerrar Finanças", systemImage: "power") {
+                Button("encerrar finanças", systemImage: "power") {
                     NSApplication.shared.terminate(nil)
                 }
             } label: {
@@ -278,18 +266,20 @@ private struct MenuBarInfoRow: View {
         HStack(spacing: MenuBarLayout.infoRowSpacing) {
             Image(systemName: icon)
                 .font(.body)
-                .foregroundStyle(AppBrand.accent)
+                .foregroundStyle(AppBrand.inkSecondary)
                 .frame(width: MenuBarLayout.clickTarget, height: MenuBarLayout.clickTarget)
             VStack(alignment: .leading, spacing: 0) {
-                Text(title).font(.caption).foregroundStyle(.secondary)
+                Text(title).font(AppFont.caption).foregroundStyle(AppBrand.inkMuted)
                 Text(detail)
-                    .font(.subheadline.weight(.semibold))
+                    .font(AppFont.sans(13, .medium))
+                    .foregroundStyle(AppBrand.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }
             Spacer(minLength: 8)
             Text(AppFormat.money(amount, hidden: hidden))
-                .font(.subheadline.weight(.semibold))
+                .font(AppFont.sans(14, .semibold))
+                .foregroundStyle(AppBrand.ink)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)

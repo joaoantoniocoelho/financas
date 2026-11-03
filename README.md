@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="Resources/AppIcon.png" alt="Finanças icon: a small rising chart inside a fine open circle, ending in a dot at the gap" width="128" height="128">
+  <img src="Resources/AppIcon.png" alt="Finanças icon: a serif lowercase f and an orange dot on a dark background" width="128" height="128">
   <h1>Finanças</h1>
   <p><strong>Your money, with clarity.</strong></p>
   <p>A native app to organize your month, track expenses, and plan what comes next.<br>No account, no server. Your data stays on your Mac and iPhone.</p>
@@ -34,7 +34,9 @@
 
 ### Local AI assistant
 
-Open the speech bubble in the lower-right corner of any main screen and choose **Registrar saída**. Describe one or more completed expenses in Portuguese, for example: `Gastei 42,90 no almoço no pix e 89 de Uber no cartão ontem.` Messages stay visible throughout the conversation. The assistant asks follow-up questions for missing amounts, payment methods or dates, then presents a summary for confirmation. Choose **Corrigir** to send a revised list or **Confirmar e salvar** to save. A success message appears in the chat, with the option to register another expense. The assistant follows a guided workflow rather than an unrestricted chat.
+> **Hidden for now.** The assistant needs a local Ollama server, so `Features.assistant` is off: the + menu, the Mac button and the connection settings don't show it. Set it to `true` in `DesignSystem.swift` to bring everything back.
+
+The assistant is Ichiro, a pixel art shiba. On the iPhone, open him from the **+** button; on the Mac, from the button in the lower-right corner of any main screen. Then choose **registrar saída**. Describe one or more completed expenses in Portuguese, for example: `Gastei 42,90 no almoço no pix e 89 de Uber no cartão ontem.` Messages stay visible throughout the conversation. The assistant asks follow-up questions for missing amounts, payment methods or dates, then presents a summary for confirmation. Choose **corrigir** to send a revised list or **confirmar e salvar** to save. A success message appears in the chat, with the option to register another expense. The assistant follows a guided workflow rather than an unrestricted chat.
 
 Configure your Ollama URL and model in **Settings**. Requests require structured JSON output and use `think: false`. The app parses amounts, supported dates, and payment aliases before inference, calculates totals locally, and preserves its existing balance rules. See [AI architecture and supported input](docs/ai-architecture.md).
 
@@ -48,9 +50,9 @@ Choose **Chat** in the panel footer to replace the quick overview with the assis
 
 ### An interface with room to breathe
 
-Deep green, sandy tones, and a symbol of growth give the app its identity. On macOS 26 or later, buttons use native Liquid Glass; cards feature translucent materials. Earlier versions use compatible controls.
+Large serif numbers, a background with warm light, and controls in glass floating above the content. The look follows the [apps pessoais design system](https://claude.ai/artifact/KsPg3CXBCSN3L1pZmLp2qJ), where orange is this app's color. On iOS and macOS 26 or later, controls use native Liquid Glass; earlier versions use translucent materials. Anything worth reading stays on quieter tiles, not on glass.
 
-The app respects the macOS **Reduce transparency** preference. The eye button, available in the window and the menu bar panel, lets you hide amounts.
+The app respects the system's **Reduce transparency** preference. The eye button, available in the window and the menu bar panel, lets you hide amounts.
 
 ## Start here
 
@@ -88,9 +90,9 @@ It will be at `.build/release/Financas`. Distribution to other Macs requires pro
 
 ## iPhone
 
-The same sources also build an iOS app from `iOS/Financas.xcodeproj`. It shares every screen with the Mac, arranged for a phone: four tabs (Summary, Expenses, Income, Investments) around a raised **+** button that records an outflow, an income, a fixed expense or an investment movement, or opens the assistant. Expenses switches between the month's outflows and fixed expenses. The month, the eye button and Settings are in the navigation bar, and forms open as half-height bottom sheets.
+The same sources also build an iOS app from `iOS/Financas.xcodeproj`. It shares every screen with the Mac, arranged for a phone: a floating glass capsule with four tabs (Summary, Expenses, Income, Investments) and, beside it, an orange **+** button that records an outflow, an income, a fixed expense or an investment movement. Expenses switches between the month's outflows and fixed expenses. The month, the eye button and Settings are in the navigation bar, and forms open as glass bottom sheets.
 
-A medium home screen widget offers three shortcuts: **Resumo** opens the summary, and **Saída** and **Entrada** open the app straight into the matching form. It shows no amounts, so nothing about your money is visible on the home screen. The menu bar panel exists only on the Mac.
+A medium home screen widget, always dark, offers three shortcuts: **Resumo** opens the summary, and **Saída** and **Entrada** open the app straight into the matching form. It shows no amounts, so nothing about your money is visible on the home screen. The menu bar panel exists only on the Mac.
 
 ### Install from Xcode
 
