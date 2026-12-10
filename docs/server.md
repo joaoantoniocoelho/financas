@@ -118,7 +118,8 @@ when a program, not a person, decides to retry.
 
 | `type` | Fields |
 | --- | --- |
-| `createNextMonth` | none |
+| `createNextMonth` | none. The month after the latest one; with no months yet, the month after the current one. |
+| `createMonth` | `year`, `monthNumber` (1 to 12). That exact month, for instance the current one in an empty database. Refused when it already exists. |
 | `updateMonth` | `month` |
 | `deleteMonth` | `id` (admin only) |
 | `saveIncome` | `income` |

@@ -93,6 +93,42 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(created.month, 10)
     }
 
+    func testCreateMonthMakesTheMonthAsked() throws {
+        let database = try makeDatabase()
+        let created = try XCTUnwrap(database.apply(.createMonth(year: 2026, month: 9)).month)
+        XCTAssertEqual(created.year, 2026)
+        XCTAssertEqual(created.month, 9)
+
+        // An earlier month can be added later, and the next month still follows the latest one.
+        try database.apply(.createMonth(year: 2026, month: 7))
+        let next = try XCTUnwrap(database.apply(.createNextMonth).month)
+        XCTAssertEqual(next.month, 10)
+        XCTAssertEqual(try database.months().map(\.month), [7, 9, 10])
+    }
+
+    func testCreateMonthRefusesARepeatedOrImpossibleMonth() throws {
+        let database = try makeDatabase()
+        try database.apply(.createMonth(year: 2026, month: 9))
+
+        XCTAssertThrowsError(try database.apply(.createMonth(year: 2026, month: 9)))
+        XCTAssertThrowsError(try database.apply(.createMonth(year: 2026, month: 13)))
+        XCTAssertThrowsError(try database.apply(.createMonth(year: 2026, month: 0)))
+        XCTAssertThrowsError(try database.apply(.createMonth(year: 26, month: 9)))
+
+        XCTAssertEqual(try database.months().count, 1)
+        XCTAssertEqual(try database.dataVersion(), 1)
+    }
+
+    func testCreateMonthReadsYearAndMonthNumberFromTheWire() throws {
+        let json = Data(#"{"type":"createMonth","year":2026,"monthNumber":12}"#.utf8)
+        guard case .createMonth(let year, let month) = try FinancasJSON.decoder().decode(Command.self, from: json) else {
+            return XCTFail("expected createMonth")
+        }
+        XCTAssertEqual(year, 2026)
+        XCTAssertEqual(month, 12)
+        XCTAssertThrowsError(try FinancasJSON.decoder().decode(Command.self, from: Data(#"{"type":"createMonth","year":2026}"#.utf8)))
+    }
+
     func testSaveRecurringCanBookTheCurrentMonth() throws {
         let database = try makeDatabase()
         let monthID = try database.createMonth(year: 2026, month: 9, initialBalance: 2000)
@@ -193,7 +229,7 @@ final class CommandTests: XCTestCase {
     func testEveryCommandSurvivesTheWire() throws {
         let month = BudgetMonth(id: 3, year: 2026, month: 9, initialBalance: 10, currentBalance: 20, balanceDate: date(2026, 9, 2))
         let commands: [Command] = [
-            .createNextMonth, .updateMonth(month), .deleteMonth(id: 3),
+            .createNextMonth, .createMonth(year: 2026, month: 12), .updateMonth(month), .deleteMonth(id: 3),
             .saveIncome(Income(id: 0, monthID: 3, date: date(2026, 9, 5), description: "Salário", category: "Salário", amount: 5000, expectedDay: 5, status: .received, isFixed: true)),
             .deleteIncome(id: 4), .saveExpense(expense("Mercado", 80, .pix, monthID: 3)),
             .saveExpenseBatch([expense("A", 1, .card, monthID: 3), expense("B", 2, .cash, monthID: 3)]), .deleteExpense(id: 5),
