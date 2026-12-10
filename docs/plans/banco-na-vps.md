@@ -125,8 +125,8 @@ API completa em [`docs/server.md`](../server.md).
 |---|---|---|
 | 1 | Módulo de regras, comandos, CI `verify`, `.ipa` pelo GitHub | feito |
 | 2 | Servidor, chaves, rastro, backup, testes, Docker | feito |
-| 3 | Túnel, endereço e proteção na Cloudflare; subir na VPS | pendente (Pedro + João) |
-| 4 | Modo servidor no app | código feito; falta testar no iPhone |
+| 3 | Túnel, endereço e proteção na Cloudflare; subir na VPS | feito (2026-12-10) |
+| 4 | Modo servidor no app | instalado no iPhone e no Mac; falta o teste de uso no iPhone |
 | 5 | Carga inicial (botão no app) e conferência de saldos | pendente (João) |
 | 6 | Ferramenta do agente | pendente (fora deste repo) |
 
