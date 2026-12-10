@@ -121,6 +121,14 @@ final class ServerModeTests: XCTestCase {
         XCTAssertEqual(store.selectedMonth?.currentBalance ?? 0, 70, accuracy: 0.001)
     }
 
+    func testPastedSettingsFillEveryFieldAndRejectAnythingElse() {
+        let text = #" {"address":"financas.example.com","clientKey":"k","accessClientID":"id","accessClientSecret":"s"} "#
+        XCTAssertEqual(ServerSettings.pasted(text), ServerSettings(address: "financas.example.com", clientKey: "k", accessClientID: "id", accessClientSecret: "s"))
+        XCTAssertNil(ServerSettings.pasted("um texto qualquer"))
+        XCTAssertNil(ServerSettings.pasted(#"{"address":"http://financas.example.com","clientKey":"k","accessClientID":"","accessClientSecret":""}"#))
+        XCTAssertNil(ServerSettings.pasted(nil))
+    }
+
     func testAddressMustBeSecureUnlessItIsThisMachine() {
         func url(_ address: String) -> String? { ServerSettings(address: address, clientKey: "k").baseURL?.absoluteString }
         XCTAssertEqual(url("financas.exemplo.com"), "https://financas.exemplo.com")

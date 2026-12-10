@@ -23,6 +23,14 @@ struct ServerSettings: Codable, Equatable {
     }
 
     var isComplete: Bool { baseURL != nil && !clientKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    /// Reads settings copied as one JSON text, so three long keys need not be typed on a phone.
+    static func pasted(_ text: String?) -> ServerSettings? {
+        guard let data = text?.trimmingCharacters(in: .whitespacesAndNewlines).data(using: .utf8),
+              let settings = try? JSONDecoder().decode(ServerSettings.self, from: data),
+              settings.isComplete else { return nil }
+        return settings
+    }
 }
 
 protocol ServerSettingsStoring {

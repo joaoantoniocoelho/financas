@@ -205,8 +205,11 @@ struct SettingsView: View {
                 SecureField("chave deste aparelho", text: $server.clientKey).brandField()
                 TextField("cloudflare access: client id", text: $server.accessClientID).serverInput().brandField()
                 SecureField("cloudflare access: client secret", text: $server.accessClientSecret).brandField()
-                Button(serverBusy ? "conectando…" : "conectar") { connectServer() }
-                    .brandAction().disabled(serverBusy || !server.isComplete)
+                HStack(spacing: 8) {
+                    Button(serverBusy ? "conectando…" : "conectar") { connectServer() }
+                        .brandAction().disabled(serverBusy || !server.isComplete)
+                    Button("colar configuração") { pasteServerSettings() }.brandAction().disabled(serverBusy)
+                }
             }
             if let serverError { Text(serverError).font(AppFont.caption).foregroundStyle(AppBrand.error).lineLimit(4) }
         }
@@ -219,6 +222,20 @@ struct SettingsView: View {
         case .upToDate(let date): "atualizado às \(date.formatted(date: .omitted, time: .shortened))"
         case nil: ""
         }
+    }
+
+    private func pasteServerSettings() {
+        #if os(iOS)
+        let text = UIPasteboard.general.string
+        #else
+        let text = NSPasteboard.general.string(forType: .string)
+        #endif
+        guard let pasted = ServerSettings.pasted(text) else {
+            serverError = "não achei uma configuração de servidor na área de transferência."
+            return
+        }
+        server = pasted
+        serverError = nil
     }
 
     private func connectServer() {
