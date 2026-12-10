@@ -44,8 +44,12 @@ Then, in the app, **Settings → Servidor**: address `http://localhost:8080` and
 | `HOST`, `PORT` | Default `127.0.0.1` and `8080`. The image sets `0.0.0.0`. |
 | `TZ` | Decides what "today" is. Production uses `America/Sao_Paulo`. |
 | `TUNNEL_TOKEN` | The Cloudflare Tunnel token, read by `compose.prod.yaml`. |
+| `FINANCAS_CHAT_WEBHOOK_URL` | Where the agent is told about a new chat message. Must be `https://`. Optional, see [Chat](#chat). |
+| `FINANCAS_CHAT_WEBHOOK_SECRET` | The secret that signs that notice. Required together with the address. |
+| `FINANCAS_CHAT_DATABASE` | Path of the chat's SQLite file. Default: `chat.sqlite` beside the database. |
 
-The server refuses to start without at least one client.
+The server refuses to start without at least one client, or with only one of the two chat
+webhook variables.
 
 ## Keys
 
@@ -87,6 +91,8 @@ unless noted. Dates are calendar days, `"2026-12-09"`, never instants.
 | `POST /v1/commands` | any | Applies one command. See below. |
 | `GET /v1/audit` | admin | The latest changes, newest first. `?limit=50` (up to 500). |
 | `POST /v1/import` | admin | Replaces all data with the SQLite file in the body. The server backs up first. |
+| `GET /v1/chat/messages` | any | The conversation with the agent. See [Chat](#chat). |
+| `POST /v1/chat/messages` | any | Adds a message to it. |
 
 ### Commands
 
@@ -165,13 +171,129 @@ The exact shape of each object is in [`Models.swift`](../Sources/FinancasCore/Mo
 | 403 | `forbidden` | The key is valid but its role may not do this. |
 | 409 | `key_reused` | The `Idempotency-Key` was already used for a different request. |
 | 422 | `rejected` | A money rule said no. The message is written for the person using the app. |
+| 429 | `rate_limited` | Too many chat messages in a minute. |
+| 503 | `chat_unavailable` | The chat is not configured on this server. |
 
 A `403` without this JSON shape comes from Cloudflare Access, not from the server.
+
+## Chat
+
+Optional. It lets the person write to their agent from inside the app and read the answer
+there. The server keeps the conversation and tells the agent when there is something to read.
+
+```
+app                          server                              agent
+1. POST message  ─────────▶  stores it
+                             2. POST signed notice  ──────────▶  wakes up
+                             3. GET pending         ◀──────────  reads the message, with its own key
+                             4. POST answer         ◀──────────  answers
+5. GET messages  ◀─────────  returns the answer
+```
+
+- **The notice carries no text.** It only says which message is new. The agent fetches the
+  text from this server, so amounts never pass through the webhook service.
+- **Who wrote a message comes from the key, never from the body.** An `admin` key (the
+  iPhone, the Mac) writes as the person; a `writer` key writes as the agent. The agent may
+  record expenses, so nobody but the person may speak as the person.
+- **The app gets no new secret.** The signing secret lives only in the server's `.env`.
+
+The conversation lives in its own file, `chat.sqlite`, beside the database. A message does
+not move the data version, so no client downloads the database again because of it; it is
+not in the audit log; and `POST /v1/import` leaves it alone. The text of a message is never
+written to the server's log.
+
+### A message
+
+```json
+{"id":42,"author":"user","client":"iphone","text":"quanto gastei em mercado?",
+ "createdAt":"2026-12-10T14:03:22Z","replyTo":null,"answered":false,"notice":"delivered"}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Grows with every message. Given by the server. |
+| `author` | `user` when the key is `admin`, `agent` when it is `writer`. |
+| `client` | The name of the key that sent it. |
+| `text` | 1 to 4000 characters, without leading or trailing spaces. |
+| `createdAt` | Server time, ISO 8601 in UTC. The one instant in this API; everything else is a calendar day. |
+| `replyTo` | Agent messages only: the id of the person's message it answers. `null` when the agent speaks first. |
+| `answered` | The person's messages only. `null` in an agent message. |
+| `notice` | The person's messages only: `pending`, `delivered` or `failed`, the state of the notice to the agent. |
+
+An answer with `replyTo: N` marks **every** message from the person with `id <= N` as
+answered: the agent may answer two at once. A message sent while the agent was writing has a
+larger id, stays pending and is handled in the next round.
+
+### Routes
+
+```http
+POST /v1/chat/messages
+Authorization: Bearer <key>
+Idempotency-Key: 6f1c0e0a-…
+Content-Type: application/json
+
+{"text":"anotei: R$ 40 em Mercado, no PIX.","replyTo":41}
+```
+
+The answer is the stored message. `Idempotency-Key` is required here: the same key with the
+same message returns the message already stored, and with a different one is refused with `409`.
+
+| Case | Answer |
+| --- | --- |
+| An `admin` key sends `replyTo` | `400 invalid_request` |
+| A `writer` key sends a `replyTo` that is not a message from the person | `422 rejected` |
+| Empty text, or more than 4000 characters | `400 invalid_request` |
+| More than 10 messages from the person in a minute | `429 rate_limited` |
+| An `admin` key, with the chat not configured | `503 chat_unavailable` |
+
+`GET /v1/chat/messages` answers `{"enabled": true, "messages": [ … ]}`, oldest first.
+`enabled` says whether the webhook is configured.
+
+| Query | Returns |
+| --- | --- |
+| none | The latest `limit` messages. |
+| `?after=<id>` | Messages with a larger id. |
+| `?pending=true` | Messages from the person that have no answer yet. |
+| `limit` | Default 50, up to 200. |
+
+### The notice
+
+One `POST` per message from the person, to `FINANCAS_CHAT_WEBHOOK_URL`. A message from an
+agent sends none.
+
+```http
+POST https://webhooks.example.com/v1/webhooks/<routine>
+Content-Type: application/json
+x-openbot-timestamp: 1796911402
+x-openbot-delivery-id: chat-3f0c7e2a-5b1d-4c58-9a0e-7d2f4b6c8e10
+x-openbot-signature: sha256=<hex>
+
+{"type":"financas.chat","occurredAt":"2026-12-10T14:03:22Z","data":{"messageID":42}}
+```
+
+The signature is the HMAC-SHA256 of `<timestamp>.<delivery id>.<body>`, keyed by the secret's
+UTF-8 text, in hex. The delivery id is random, stored with the message and reused on every
+new attempt for it; the timestamp and the signature are made anew each time.
+
+| Answer | What the server does |
+| --- | --- |
+| `2xx` | `notice` becomes `delivered`. |
+| `408`, `429`, `5xx`, or no answer within 10 seconds | Tries again after 5 s, 30 s, 2 min, 10 min and 30 min, then gives up: `failed`. |
+| Any other status | `failed` at once, with one line in the log (status and message id, nothing else). |
+
+Attempts are kept in memory. When the server starts it sends again the notice of every
+message from the person that is still unanswered and `pending`. A `failed` notice is not
+sent again by itself: any new message makes the agent read everything that is pending.
+
+Without the two webhook variables the chat is off: `GET` answers `enabled: false` and a
+message from an `admin` key is refused with `503`. With only one of them the server does not
+start.
 
 ## Backups
 
 The server writes a consistent copy of the database to the backup folder when it starts and
-every 24 hours after that, and keeps the 30 newest. Since updating the server restarts it,
+every 24 hours after that, and keeps the 30 newest. The chat is copied on the same schedule,
+as `chat-….sqlite`, with its own 30. Since updating the server restarts it,
 every update begins with a fresh backup. An import makes one more, named
 `…-antes-de-importar.sqlite`.
 

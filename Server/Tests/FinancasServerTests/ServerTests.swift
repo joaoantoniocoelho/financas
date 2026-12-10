@@ -30,7 +30,7 @@ final class ServerTests: XCTestCase {
     func testHealthAnswersWithoutAKeyAndEverythingElseDemandsOne() async throws {
         try await withServer { client in
             try await client.execute(uri: "/health", method: .get) { XCTAssertEqual($0.status, .ok) }
-            for (uri, method) in [("/v1/version", HTTPRequest.Method.get), ("/v1/snapshot", .get), ("/v1/summary", .get), ("/v1/audit", .get), ("/v1/commands", .post), ("/v1/import", .post)] {
+            for (uri, method) in [("/v1/version", HTTPRequest.Method.get), ("/v1/snapshot", .get), ("/v1/summary", .get), ("/v1/audit", .get), ("/v1/commands", .post), ("/v1/import", .post), ("/v1/chat/messages", .get), ("/v1/chat/messages", .post)] {
                 try await client.execute(uri: uri, method: method) { response in
                     XCTAssertEqual(response.status, .unauthorized, uri)
                     XCTAssertEqual(try self.failure(response).code, "unauthorized")
@@ -228,7 +228,8 @@ final class ServerTests: XCTestCase {
 
     private func withServer(_ test: @escaping @Sendable (any TestClientProtocol) async throws -> Void) async throws {
         let clients = try ClientRegistry("iphone:admin:\(ClientRegistry.hash(adminKey)),agente:writer:\(ClientRegistry.hash(writerKey))")
-        let application = Application(router: buildRouter(service: service, clients: clients))
+        let chat = try ChatService(databaseURL: directory.appendingPathComponent("chat.sqlite"), webhook: nil)
+        let application = Application(router: buildRouter(service: service, chat: chat, clients: clients))
         try await application.test(.router) { try await test($0) }
     }
 

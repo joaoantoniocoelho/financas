@@ -15,6 +15,7 @@ let package = Package(
     targets: [
         .target(name: "FinancasServerKit", dependencies: [
             .product(name: "FinancasCore", package: "Financas"),
+            .product(name: "CSQLite", package: "Financas"),
             .product(name: "Hummingbird", package: "hummingbird"),
             .product(name: "Crypto", package: "swift-crypto"),
             .product(name: "HTTPTypes", package: "swift-http-types")
@@ -22,6 +23,7 @@ let package = Package(
         .executableTarget(name: "financas-server", dependencies: ["FinancasServerKit"]),
         .testTarget(name: "FinancasServerTests", dependencies: [
             "FinancasServerKit",
+            .product(name: "Crypto", package: "swift-crypto"),
             .product(name: "HummingbirdTesting", package: "hummingbird")
         // XCTest cases are not Sendable, and every request closure here captures the case.
         ], swiftSettings: [.swiftLanguageMode(.v5)])

@@ -60,7 +60,7 @@ struct MenuBarView: View {
                 quickActions(month)
             } else {
                 VStack(spacing: 6) {
-                    Ichiro(pose: .sleeping).frame(width: 72, height: 72)
+                    BotFigure().frame(width: 64, height: 64)
                     Text.titled("vamos começar", mark: "?").font(AppFont.serif(22)).foregroundStyle(AppBrand.ink)
                     Text("crie o primeiro mês e eu organizo o resto.").font(AppFont.caption).foregroundStyle(AppBrand.inkSecondary)
                 }

@@ -348,3 +348,7 @@ struct ExpenseEditor: View {
     private var canSave: Bool { !item.description.isEmpty && item.amount >= 0 }
     private func save() { if !hasCompetence{item.competenceMonth=nil;item.competenceYear=nil};store.save(item);dismiss() }
 }
+
+enum ExpenseCategories {
+    static let all = ["Moradia", "Carro", "Saúde", "Educação", "Assinaturas", "SaaS / Projetos", "Mercado", "Alimentação fora", "Lazer", "Compras", "Transporte/Uber", "Pets", "Presentes", "Viagens", "Outros"]
+}

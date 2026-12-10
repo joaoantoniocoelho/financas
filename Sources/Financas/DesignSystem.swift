@@ -10,12 +10,6 @@ private typealias PlatformColor = UIColor
 private typealias PlatformImage = UIImage
 #endif
 
-enum Features {
-    /// The assistant needs a local Ollama server, which isn't running for now. Turning this back on
-    /// restores every way in: the + menu, the Mac's floating button and the connection settings.
-    static let assistant = false
-}
-
 /// The tokens of the "apps pessoais" design system, with orange as this app's color.
 enum AppBrand {
     static let canvas = adaptive(dark: (11, 11, 13, 1), light: (244, 243, 241, 1))
@@ -109,7 +103,7 @@ enum AppResource {
 
 extension String {
     /// Words that keep their case when the interface lowercases a stored label.
-    private static let keptCase = ["PIX", "SaaS", "PLR", "IA", "Ollama", "SQLite"]
+    private static let keptCase = ["PIX", "SaaS", "PLR", "IA", "SQLite"]
 
     /// A stored label as the interface shows it. Only for display: the stored text must stay as it is,
     /// because statuses, payment methods and categories are read back from the database by that text.
@@ -684,28 +678,32 @@ struct BrandMark: View {
     }
 }
 
-/// The app's assistant. Pixel art: never smoothed and never on glass.
-struct Ichiro: View {
-    enum Pose: String { case idle, greeting, thinking, talking, sleeping }
-    let pose: Pose
-
-    private var image: PlatformImage? {
-        guard let url = AppResource.url("ichiro-\(pose.rawValue)", ext: "png", folder: "Art") else { return nil }
-        #if os(macOS)
-        return NSImage(contentsOf: url)
-        #else
-        return UIImage(contentsOfFile: url.path)
-        #endif
-    }
-
+/// The figure that stands for the agent: a small robot in the app's own ink and color, so it follows light and dark.
+struct BotFigure: View {
     var body: some View {
-        if let image {
-            #if os(macOS)
-            Image(nsImage: image).interpolation(.none).resizable().scaledToFit().accessibilityHidden(true)
-            #else
-            Image(uiImage: image).interpolation(.none).resizable().scaledToFit().accessibilityHidden(true)
-            #endif
+        Canvas { context, size in
+            // Drawn on a 24-unit square, centered in whatever room it is given.
+            let unit = min(size.width, size.height) / 24
+            let origin = CGPoint(x: (size.width - unit * 24) / 2, y: (size.height - unit * 24) / 2)
+            func box(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
+                CGRect(x: origin.x + x * unit, y: origin.y + y * unit, width: width * unit, height: height * unit)
+            }
+            func rounded(_ rect: CGRect, _ radius: CGFloat) -> Path {
+                Path(roundedRect: rect, cornerRadius: radius * unit, style: .continuous)
+            }
+            let ink = GraphicsContext.Shading.color(AppBrand.ink)
+            let accent = GraphicsContext.Shading.color(AppBrand.accent)
+            context.fill(rounded(box(11.25, 3.5, 1.5, 4), 0.75), with: ink)
+            context.fill(Path(ellipseIn: box(10.25, 1.25, 3.5, 3.5)), with: accent)
+            context.fill(rounded(box(1.25, 11.5, 2.25, 5), 1), with: ink)
+            context.fill(rounded(box(20.5, 11.5, 2.25, 5), 1), with: ink)
+            context.fill(rounded(box(4, 7, 16, 14), 4.5), with: ink)
+            context.fill(Path(ellipseIn: box(7.25, 11, 3.5, 3.5)), with: accent)
+            context.fill(Path(ellipseIn: box(13.25, 11, 3.5, 3.5)), with: accent)
+            context.fill(rounded(box(9.25, 16.75, 5.5, 1.25), 0.6), with: .color(AppBrand.canvas))
         }
+        .aspectRatio(1, contentMode: .fit)
+        .accessibilityHidden(true)
     }
 }
 

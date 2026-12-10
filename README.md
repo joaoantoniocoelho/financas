@@ -9,7 +9,7 @@
     <img src="https://img.shields.io/badge/interface-SwiftUI-184D3D?style=flat-square" alt="SwiftUI interface">
     <img src="https://img.shields.io/badge/data-local_SQLite-184D3D?style=flat-square" alt="Data in local SQLite">
   </p>
-  <p><a href="#your-month-in-one-place">Features</a> · <a href="#local-ai-assistant">Local AI</a> · <a href="#start-here">How to run</a> · <a href="#build-the-app">Build</a> · <a href="#iphone">iPhone</a> · <a href="#your-data">Data and backup</a></p>
+  <p><a href="#your-month-in-one-place">Features</a> · <a href="#chat-with-your-agent">Chat</a> · <a href="#start-here">How to run</a> · <a href="#build-the-app">Build</a> · <a href="#iphone">iPhone</a> · <a href="#your-data">Data and backup</a></p>
 </div>
 
 <p align="center">
@@ -30,21 +30,17 @@
 | **Outflows** | One-off purchases and payments, with status filters. |
 | **Income** | Salaries, extra income, and the next expected fixed income. |
 | **Investments** | Funds, goals, contributions, withdrawals, and emergency reserve coverage. Euro balances stay in euros on their own page. |
-| **Settings** | Your name for the greeting, recurrences, local files, backup import or export, the optional server, and local Ollama configuration. |
+| **Settings** | Your name for the greeting, recurrences, local files, backup import or export, and the optional server. |
 
-### Local AI assistant
+### Chat with your agent
 
-> **Hidden for now.** The assistant needs a local Ollama server, so `Features.assistant` is off: the + menu, the Mac button and the connection settings don't show it. Set it to `true` in `DesignSystem.swift` to bring everything back.
+With the optional server and an agent behind it, you can write to the agent from inside the app: `gastei 40 no mercado no pix`, or `quanto sobrou este mês?`. On the iPhone, open the chat from the **+** button; on the Mac, from the bot in the lower-right corner of any main screen. The entry only appears when the app is connected to a server that has the chat configured.
 
-The assistant is Ichiro, a pixel art shiba. On the iPhone, open him from the **+** button; on the Mac, from the button in the lower-right corner of any main screen. Then choose **registrar saída**. Describe one or more completed expenses in Portuguese, for example: `Gastei 42,90 no almoço no pix e 89 de Uber no cartão ontem.` Messages stay visible throughout the conversation. The assistant asks follow-up questions for missing amounts, payment methods or dates, then presents a summary for confirmation. Choose **corrigir** to send a revised list or **confirmar e salvar** to save. A success message appears in the chat, with the option to register another expense. The assistant follows a guided workflow rather than an unrestricted chat.
-
-Configure your Ollama URL and model in **Settings**. Requests require structured JSON output and use `think: false`. The app parses amounts, supported dates, and payment aliases before inference, calculates totals locally, and preserves its existing balance rules. See [AI architecture and supported input](docs/ai-architecture.md).
+A message goes to the Finanças server, which wakes the agent; the agent reads it, does what was asked through the same API every client uses, and answers. Each message starts a new run of the agent, so expect an answer in tens of seconds rather than at once. The app asks for it while the chat is open and, when it arrives, refreshes the data so a new expense shows up without leaving the screen. With amounts hidden, the numbers inside messages are hidden too. See [the chat in the server guide](docs/server.md#chat).
 
 ### Always close at hand
 
 Click the Finanças symbol in the menu bar to check your balance, pending payments, card bill, and next fixed income. You can also record an outflow or income there.
-
-Choose **Chat** in the panel footer to replace the quick overview with the assistant in the same window. Use **Voltar à visão rápida** in the chat header to return to the overview.
 
 **Open Finanças** takes you to the full window. Closing the window keeps the menu bar panel available; to quit the app, choose **Quit Finanças** from the panel menu.
 
@@ -120,8 +116,6 @@ By default the Mac and the iPhone keep separate databases; nothing is synced. To
 
 To have the iPhone, the Mac and your agents see the same data, run the optional server and connect each device in **Settings → Servidor**. The database then lives on the server; each device shows a copy of it and sends its changes there. Without a connection you can still look, but not record. Disconnecting returns a device to its own local database, which is never touched while the server is in use. See [The Finanças server](docs/server.md).
 
-The local AI assistant on the iPhone needs an Ollama server that the phone can reach on the local network. Set its address in Settings.
-
 ## How balances work
 
 The current balance starts from the amount you enter and tracks completed transactions:
@@ -149,7 +143,7 @@ This is a personal project: the first launch creates the structure, default data
 
 ## Development
 
-Interface in **SwiftUI**, charts with **Swift Charts**, macOS integration through **AppKit**, local persistence in **SQLite**, and structured local AI integration through Ollama.
+Interface in **SwiftUI**, charts with **Swift Charts**, macOS integration through **AppKit**, and local persistence in **SQLite**.
 
 The money rules live in `Sources/FinancasCore`, with no interface code, so the server in `Server/` runs exactly what the app runs. Every change to the data is a `Command`, applied to the local database or sent to the server.
 

@@ -38,17 +38,10 @@ final class DesignSystemTests: XCTestCase {
         XCTAssertEqual(ExpenseStatus.pending.progress, .open)
     }
 
-    func testAssistantStaysHiddenWhileThereIsNoLocalAI() {
-        XCTAssertFalse(Features.assistant)
-    }
-
-    func testBundledFontsAndArtExist() {
+    func testBundledFontsExist() {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         for font in ["FinancasFraunces-Display", "FinancasFraunces-Mark", "FinancasSans-Regular", "FinancasSans-Medium", "FinancasSans-SemiBold"] {
             XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("Sources/Financas/Fonts/\(font).ttf").path), font)
-        }
-        for pose in ["idle", "greeting", "thinking", "talking", "sleeping"] {
-            XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("Sources/Financas/Art/ichiro-\(pose).png").path), pose)
         }
     }
 }

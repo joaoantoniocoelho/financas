@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The launch: the mascot says hello and the name settles in, its dot arriving last.
+/// The launch: the bot says hello and the name settles in, its dot arriving last.
 struct SplashView: View {
     /// How long the animation takes to finish; the launch screen waits a little longer before leaving.
     static let duration: TimeInterval = 1.2
@@ -21,8 +21,8 @@ struct SplashView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Spacer()
-            Ichiro(pose: .greeting)
-                .frame(width: 120, height: 120)
+            BotFigure()
+                .frame(width: 104, height: 104)
                 .padding(.bottom, 20)
                 .opacity(visible ? 1 : 0)
                 .offset(y: visible || reduceMotion ? 0 : 14)

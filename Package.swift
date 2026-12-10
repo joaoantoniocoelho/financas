@@ -3,7 +3,11 @@ import PackageDescription
 
 // FinancasCore holds the money rules and builds on Linux, where the server runs.
 // The app and its tests need SwiftUI, so they only exist on macOS.
-var products: [Product] = [.library(name: "FinancasCore", targets: ["FinancasCore"])]
+var products: [Product] = [
+    .library(name: "FinancasCore", targets: ["FinancasCore"]),
+    // The server keeps the chat in its own SQLite file, outside the money rules.
+    .library(name: "CSQLite", targets: ["CSQLite"])
+]
 var targets: [Target] = [
     .systemLibrary(name: "CSQLite", providers: [.apt(["libsqlite3-dev"])]),
     .target(name: "FinancasCore", dependencies: ["CSQLite"]),
@@ -13,7 +17,7 @@ var targets: [Target] = [
 #if os(macOS)
 products.append(.executable(name: "Financas", targets: ["Financas"]))
 targets += [
-    .executableTarget(name: "Financas", dependencies: ["FinancasCore"], resources: [.copy("Fonts"), .copy("Art")]),
+    .executableTarget(name: "Financas", dependencies: ["FinancasCore"], resources: [.copy("Fonts")]),
     .testTarget(name: "FinancasTests", dependencies: ["Financas"])
 ]
 #endif
