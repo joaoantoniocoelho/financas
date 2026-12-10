@@ -1,0 +1,23 @@
+name: ipa
+
+# Builds the unsigned Financas.ipa for SideStore or AltStore. Run it by hand from the Actions tab.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build the unsigned ipa
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: ./scripts/build-ipa.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Financas-ipa
+          path: dist/Financas.ipa
+          if-no-files-found: error
+          retention-days: 14

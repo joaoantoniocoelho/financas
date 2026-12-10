@@ -23,9 +23,15 @@ struct ContentView: View {
     @AppStorage("hideAmounts") private var hideAmounts = false
     @State private var section: AppSection? = .summary
     @State private var showingAssistant = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         root
+        .modifier(ServerRefresh())
+        .onChange(of: scenePhase) { _, phase in
+            // Another device or an agent may have recorded something while the app was away.
+            if phase == .active { Task { await store.refreshFromServer() } }
+        }
         .overlay(alignment: NoticeToast.alignment) { NoticeToast() }
         .environment(\.hideAmounts, hideAmounts)
         .alert("não consegui concluir isso.", isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage=nil } })) {
@@ -560,4 +566,17 @@ struct MonthEditor: View {
         }.editorSheet("editar saldos", width: 420, save: save)
     }
     private func save() { store.saveMonth(month); dismiss() }
+}
+
+/// Pull to refresh, offered only when there is a server to ask.
+private struct ServerRefresh: ViewModifier {
+    @EnvironmentObject private var store: AppStore
+
+    func body(content: Content) -> some View {
+        if store.isUsingServer {
+            content.refreshable { await store.refreshFromServer() }
+        } else {
+            content
+        }
+    }
 }

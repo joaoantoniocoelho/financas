@@ -317,14 +317,17 @@ struct AIExpenseView: View {
         guard !saving, !drafts.isEmpty, drafts.allSatisfy(\.valid) else { return }
         saving = true
         append("confirmar e salvar", user: true)
-        do {
-            try store.saveExpenseBatch(drafts.map { $0.expense(monthID: (destination ?? month).id) })
-            append("pronto. salvei \(drafts.count) \(drafts.count == 1 ? "lançamento" : "lançamentos") em \((destination ?? month).displayTitle). quer registrar outra saída?")
-            mode = .completed
-            drafts = []
-        } catch {
-            saving = false
-            append("nenhum lançamento foi salvo: \(error.localizedDescription)\nvocê pode tentar confirmar novamente.")
+        let target = destination ?? month
+        Task {
+            do {
+                try await store.saveExpenseBatch(drafts.map { $0.expense(monthID: target.id) })
+                append("pronto. salvei \(drafts.count) \(drafts.count == 1 ? "lançamento" : "lançamentos") em \(target.displayTitle). quer registrar outra saída?")
+                mode = .completed
+                drafts = []
+            } catch {
+                saving = false
+                append("nenhum lançamento foi salvo: \(error.localizedDescription)\nvocê pode tentar confirmar novamente.")
+            }
         }
     }
 }

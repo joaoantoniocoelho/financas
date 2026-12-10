@@ -1,0 +1,45 @@
+# Production: the server and the Cloudflare Tunnel that publishes it.
+# No port is published on the host; only the tunnel reaches the server.
+# See docs/server.md.
+name: financas-prod
+
+services:
+  server:
+    build:
+      context: .
+      dockerfile: Server/Dockerfile
+    restart: unless-stopped
+    # The files in ./data belong to whoever runs compose, not to root.
+    user: "${FINANCAS_UID:-1000}:${FINANCAS_GID:-1000}"
+    env_file:
+      - .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8080"
+      # "Today" decides the date of an invoice prepayment and the month of an entry sent without one.
+      TZ: America/Sao_Paulo
+      FINANCAS_DATABASE: /data/financas.sqlite
+      FINANCAS_BACKUP_DIR: /data/backups
+    volumes:
+      - ./data:/data
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env}
+    depends_on:
+      server:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"

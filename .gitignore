@@ -9,3 +9,6 @@ dist/
 .env.*
 xcuserdata/
 *.xcuserstate
+
+# The template has no secrets and documents what the server needs.
+!.env.example

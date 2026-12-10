@@ -14,39 +14,53 @@ final class AppStore: ObservableObject {
     @Published var monthlyInvestmentGoal = Database.defaultMonthlyInvestmentGoal
     @Published var errorMessage: String?
     @Published var notice: Notice?
+    /// How the copy of the server's data is doing. Nil while the app uses its own local database.
+    @Published private(set) var serverStatus: ServerStatus?
 
-    let database: Database
+    private(set) var database: Database
+    private var remote: RemoteClient?
+    private let settingsStore: ServerSettingsStoring
+    private let cacheURL: URL
+    /// Where this device's own data lives. It is left alone while a server is in use.
+    private let localURL: URL
 
-    init(database: Database) {
+    init(database: Database, settingsStore: ServerSettingsStoring = KeychainServerSettings(), cacheURL: URL = AppStore.defaultCacheURL, localURL: URL = Database.defaultURL) {
         self.database = database
+        self.settingsStore = settingsStore
+        self.cacheURL = cacheURL
+        self.localURL = localURL
         reloadAll(selectLatest: true)
     }
 
+    /// Starts from the copy of the server's data when a server is configured, and from the local database otherwise.
     convenience init() {
-        do { try self.init(database: Database()) }
+        let settingsStore = KeychainServerSettings()
+        if let settings = settingsStore.load(), let client = try? RemoteClient(settings: settings),
+           FileManager.default.fileExists(atPath: AppStore.defaultCacheURL.path),
+           let copy = try? Database(url: AppStore.defaultCacheURL, readOnly: true) {
+            self.init(database: copy, settingsStore: settingsStore)
+            remote = client
+            serverStatus = .syncing
+            Task { await refreshFromServer() }
+            return
+        }
+        do { try self.init(database: Database(), settingsStore: settingsStore) }
         catch { fatalError("Falha ao iniciar banco: \(error.localizedDescription)") }
+    }
+
+    /// The copy of the server's data sits beside the local database and never replaces it.
+    nonisolated static var defaultCacheURL: URL {
+        Database.defaultURL.deletingLastPathComponent().appendingPathComponent("financas-servidor.sqlite")
     }
 
     var selectedMonth: BudgetMonth? { months.first { $0.id == selectedMonthID } }
 
     var totals: DashboardTotals {
-        var t = DashboardTotals()
-        t.initialBalance = selectedMonth?.initialBalance ?? 0
-        t.fixedExpected = incomes.filter(\.isFixed).reduce(0) { $0 + $1.amount }
-        t.fixedReceived = incomes.filter { $0.isFixed && $0.status == .received }.reduce(0) { $0 + $1.amount }
-        t.extrasReceived = incomes.filter { !$0.isFixed && $0.status == .received }.reduce(0) { $0 + $1.amount }
-        t.recurringExpected = expenses.filter(\.isRecurring).reduce(0) { $0 + $1.amount }
-        t.recurringPaid = expenses.filter { $0.isRecurring && [.paid,.prepaid].contains($0.status) }.reduce(0) { $0 + $1.amount }
-        let invoiceTotal = expenses.filter { $0.status == .invoice }.reduce(0) { $0 + $1.amount }
-        let prepaidInvoice = (try? database.invoicePrepaidAmount(monthID: selectedMonthID ?? 0)) ?? 0
-        t.invoice = max(0, invoiceTotal - prepaidInvoice)
-        t.pending = expenses.filter { $0.status == .pending }.reduce(0) { $0 + $1.amount }
-        t.variable = expenses.filter { !$0.isRecurring }.reduce(0) { $0 + $1.amount }
-        t.paidVariable = expenses.filter { !$0.isRecurring && [.paid,.prepaid].contains($0.status) }.reduce(0) { $0 + $1.amount }
-        t.investmentsPlanned = investments.isEmpty ? monthlyInvestmentGoal : investments.reduce(0) { $0 + $1.plannedAmount }
-        let investmentFundIDs=Set(investmentFunds.filter(\.countsAsInvestment).map(\.id))
-        t.investmentsActual = investmentMovements.filter { $0.kind == .contribution && investmentFundIDs.contains($0.fundID) }.reduce(0) { $0 + $1.amount }
-        return t
+        DashboardTotals(
+            month: selectedMonth, incomes: incomes, expenses: expenses, investments: investments,
+            movements: investmentMovements, funds: investmentFunds, monthlyInvestmentGoal: monthlyInvestmentGoal,
+            invoicePrepaid: invoicePrepaidAmount()
+        )
     }
 
     /// Funds held in reais: the only ones that add up into totals and can receive contributions or withdrawals.
@@ -86,14 +100,16 @@ final class AppStore: ObservableObject {
     }
 
     func reloadAll(selectLatest: Bool = false) {
-        perform {
-            months = try database.months()
-            if selectLatest || !months.contains(where: { $0.id == selectedMonthID }) { selectedMonthID = months.last?.id }
-            recurring = try database.recurringExpenses()
-            investmentFunds = try database.investmentFunds()
-            monthlyInvestmentGoal = try database.monthlyInvestmentGoal()
-            try reloadMonth()
-        }
+        perform { try reload(selectLatest: selectLatest) }
+    }
+
+    private func reload(selectLatest: Bool = false) throws {
+        months = try database.months()
+        if selectLatest || !months.contains(where: { $0.id == selectedMonthID }) { selectedMonthID = months.last?.id }
+        recurring = try database.recurringExpenses()
+        investmentFunds = try database.investmentFunds()
+        monthlyInvestmentGoal = try database.monthlyInvestmentGoal()
+        try reloadMonth()
     }
 
     func reloadMonth() throws {
@@ -105,97 +121,81 @@ final class AppStore: ObservableObject {
         investmentFunds = try database.investmentFunds()
     }
 
-    private func refreshCurrentMonth() throws {
-        months = try database.months()
-        try reloadMonth()
-    }
-
     func select(_ id: Int64) { selectedMonthID = id; perform { try reloadMonth() } }
 
+    // MARK: Changes
+
     func createNextMonth() {
-        perform {
-            let base = months.last ?? BudgetMonth(id: 0, year: Calendar.current.component(.year, from: .now), month: Calendar.current.component(.month, from: .now), initialBalance: 0, currentBalance: 0, balanceDate: nil)
-            let next = base.month == 12 ? (base.year + 1, 1) : (base.year, base.month + 1)
-            selectedMonthID = try database.createMonth(year: next.0, month: next.1)
-            months = try database.months(); try reloadMonth()
+        run(.createNextMonth) { [self] _ in
             if let month = selectedMonth { announce("\(month.displayTitle) pronto, já com suas contas fixas.", systemImage: "calendar.badge.checkmark") }
         }
     }
 
     func saveMonth(_ value: BudgetMonth) {
-        if perform({ try database.updateMonth(value); reloadAll() }) { announce("saldos atualizados.") }
+        run(.updateMonth(value)) { [self] _ in announce("saldos atualizados.") }
     }
     func deleteCurrentMonth() {
         guard let id = selectedMonthID else { return }
-        perform { try database.deleteMonth(id); reloadAll(selectLatest: true) }
+        run(.deleteMonth(id: id), selectLatest: true)
     }
     func save(_ value: Income) {
-        guard perform({ try database.saveIncome(value); try refreshCurrentMonth() }) else { return }
-        if value.id == 0 {
-            announce("anotado: \(AppFormat.money(value.amount)) de \(value.description).", hidden: "entrada anotada: \(value.description).")
-        } else { announce("alterações salvas.") }
-    }
-    func delete(_ value: Income) { perform { try database.deleteIncome(value.id); try refreshCurrentMonth() } }
-    func save(_ value: Expense) {
-        guard perform({ try database.saveExpense(value); try refreshCurrentMonth() }) else { return }
-        if value.id == 0 {
-            announce("anotado: \(AppFormat.money(value.amount)) em \(value.category.display).", hidden: "anotado em \(value.category.display).")
-        } else { announce("alterações salvas.") }
-    }
-    func saveExpenseBatch(_ values: [Expense]) throws {
-        try database.saveExpenseBatch(values)
-        perform { try refreshCurrentMonth() }
-    }
-    func delete(_ value: Expense) { perform { try database.deleteExpense(value.id); try refreshCurrentMonth() } }
-    func save(_ value: Investment) { perform { try database.saveInvestment(value); try refreshCurrentMonth() } }
-    func delete(_ value: Investment) { perform { try database.deleteInvestment(value.id); try refreshCurrentMonth() } }
-    func save(_ value:InvestmentMovement) {
-        guard perform({ try database.saveInvestmentMovement(value); try refreshCurrentMonth() }) else { return }
-        guard value.id == 0 else { announce("alterações salvas."); return }
-        let fund = investmentFunds.first { $0.id == value.fundID }?.name ?? "fundo"
-        let amount = AppFormat.money(value.amount)
-        switch value.kind {
-        case .contribution: announce("aporte de \(amount) em \(fund). seu dinheiro trabalhando.", hidden: "aporte registrado em \(fund).", systemImage: "arrow.up.circle.fill")
-        case .withdrawal: announce("resgate de \(amount) de \(fund) registrado.", hidden: "resgate registrado de \(fund).", systemImage: "arrow.down.circle.fill")
+        run(.saveIncome(value)) { [self] _ in
+            if value.id == 0 {
+                announce("anotado: \(AppFormat.money(value.amount)) de \(value.description).", hidden: "entrada anotada: \(value.description).")
+            } else { announce("alterações salvas.") }
         }
     }
-    func delete(_ value:InvestmentMovement) { perform { try database.deleteInvestmentMovement(value.id); try refreshCurrentMonth() } }
+    func delete(_ value: Income) { run(.deleteIncome(id: value.id)) }
+    func save(_ value: Expense) {
+        run(.saveExpense(value)) { [self] _ in
+            if value.id == 0 {
+                announce("anotado: \(AppFormat.money(value.amount)) em \(value.category.display).", hidden: "anotado em \(value.category.display).")
+            } else { announce("alterações salvas.") }
+        }
+    }
+    /// Throws so the assistant can say nothing was saved and offer to try again.
+    func saveExpenseBatch(_ values: [Expense]) async throws {
+        try await submit(.saveExpenseBatch(values))
+    }
+    func delete(_ value: Expense) { run(.deleteExpense(id: value.id)) }
+    func save(_ value: Investment) { run(.saveInvestment(value)) }
+    func delete(_ value: Investment) { run(.deleteInvestment(id: value.id)) }
+    func save(_ value:InvestmentMovement) {
+        run(.saveInvestmentMovement(value)) { [self] _ in
+            guard value.id == 0 else { announce("alterações salvas."); return }
+            let fund = investmentFunds.first { $0.id == value.fundID }?.name ?? "fundo"
+            let amount = AppFormat.money(value.amount)
+            switch value.kind {
+            case .contribution: announce("aporte de \(amount) em \(fund). seu dinheiro trabalhando.", hidden: "aporte registrado em \(fund).", systemImage: "arrow.up.circle.fill")
+            case .withdrawal: announce("resgate de \(amount) de \(fund) registrado.", hidden: "resgate registrado de \(fund).", systemImage: "arrow.down.circle.fill")
+            }
+        }
+    }
+    func delete(_ value:InvestmentMovement) { run(.deleteInvestmentMovement(id: value.id)) }
     func saveMonthlyInvestmentGoal(_ value: Double) {
-        if perform({ try database.setMonthlyInvestmentGoal(value); monthlyInvestmentGoal = value }) { announce("meta mensal atualizada.", systemImage: "target") }
+        run(.setMonthlyInvestmentGoal(value)) { [self] _ in announce("meta mensal atualizada.", systemImage: "target") }
     }
     /// Throws so the editor sheet can show the problem (e.g. a duplicate name) without closing.
-    func save(_ value:InvestmentFund) throws {
-        try database.saveInvestmentFund(value)
-        investmentFunds = try database.investmentFunds()
+    func save(_ value:InvestmentFund) async throws {
+        try await submit(.saveInvestmentFund(value))
         let name = value.name.trimmingCharacters(in: .whitespacesAndNewlines)
         announce(value.id == 0 ? "\(name) agora faz parte dos seus investimentos." : "alterações salvas.")
     }
-    func delete(_ value:InvestmentFund) { perform { try database.deleteInvestmentFund(value.id); investmentFunds = try database.investmentFunds() } }
+    func delete(_ value:InvestmentFund) { run(.deleteInvestmentFund(id: value.id)) }
     func save(_ value: RecurringExpense, addToCurrentMonth: Bool = false) {
-        let saved = perform {
-            let recurringID = try database.saveRecurring(value)
-            if addToCurrentMonth, let monthID = selectedMonthID {
-                try database.instantiateRecurring(monthID: monthID)
-                if var expense = try database.expenses(monthID: monthID).first(where: { $0.recurringID == recurringID }) {
-                    expense.date = .now
-                    expense.status = expense.paymentMethod == .card ? .pending : .paid
-                    try database.saveExpense(expense)
-                }
-            }
-            recurring = try database.recurringExpenses()
-            try refreshCurrentMonth()
+        run(.saveRecurring(value, addToMonthID: addToCurrentMonth ? selectedMonthID : nil)) { [self] _ in
+            announce(value.id == 0 ? "\(value.description) entrou nas suas contas de todo mês." : "alterações salvas.")
         }
-        if saved { announce(value.id == 0 ? "\(value.description) entrou nas suas contas de todo mês." : "alterações salvas.") }
     }
-    func delete(_ value: RecurringExpense) { perform { try database.deleteRecurring(value.id); recurring = try database.recurringExpenses() } }
-    func syncRecurring() { guard let id=selectedMonthID else{return}; perform { try database.instantiateRecurring(monthID:id); try reloadMonth() } }
+    func delete(_ value: RecurringExpense) { run(.deleteRecurring(id: value.id)) }
+    func syncRecurring() { guard let id=selectedMonthID else{return}; run(.syncRecurring(monthID: id)) }
     func payInvoice() {
         guard let id=selectedMonthID else{return}
-        if perform({ try database.payInvoice(monthID:id); try refreshCurrentMonth() }) { announce("fatura paga. cartão em dia.", systemImage: "creditcard.fill") }
+        run(.payInvoice(monthID: id)) { [self] _ in announce("fatura paga. cartão em dia.", systemImage: "creditcard.fill") }
     }
     func prepayInvoice(amount: Double) {
         guard let id=selectedMonthID else{return}
-        if perform({ try database.prepayInvoice(monthID:id, amount:amount); try refreshCurrentMonth() }) {
+        run(.prepayInvoice(monthID: id, amount: amount)) { [self] _ in
             announce("adiantei \(AppFormat.money(amount)) da fatura.", hidden: "adiantamento da fatura registrado.", systemImage: "creditcard.fill")
         }
     }
@@ -205,6 +205,114 @@ final class AppStore: ObservableObject {
         return (try? database.invoicePrepaidAmount(monthID: id)) ?? 0
     }
 
+    /// Applies a command and reports a failure in the shared alert. With a local database this
+    /// finishes before returning; with a server it finishes once the server has answered.
+    private func run(_ command: Command, selectLatest: Bool = false, then: ((CommandResult) -> Void)? = nil) {
+        guard let remote else {
+            perform { then?(try applyLocally(command, selectLatest: selectLatest)) }
+            return
+        }
+        Task {
+            do { then?(try await send(command, to: remote, selectLatest: selectLatest)) }
+            catch { errorMessage = error.localizedDescription }
+        }
+    }
+
+    /// The same as `run`, for callers that show the failure themselves.
+    @discardableResult
+    private func submit(_ command: Command) async throws -> CommandResult {
+        guard let remote else { return try applyLocally(command, selectLatest: false) }
+        return try await send(command, to: remote, selectLatest: false)
+    }
+
+    private func applyLocally(_ command: Command, selectLatest: Bool) throws -> CommandResult {
+        let result = try database.apply(command)
+        try show(result, of: command, selectLatest: selectLatest)
+        return result
+    }
+
+    private func send(_ command: Command, to remote: RemoteClient, selectLatest: Bool) async throws -> CommandResult {
+        let result: CommandResult
+        do { result = try await remote.send(command) }
+        catch {
+            if error as? RemoteError == .offline { serverStatus = .offline }
+            throw error
+        }
+        // The server recorded it. If the fresh copy can't be fetched now, it comes with the next refresh.
+        await refreshFromServer()
+        try show(result, of: command, selectLatest: selectLatest)
+        return result
+    }
+
+    private func show(_ result: CommandResult, of command: Command, selectLatest: Bool) throws {
+        if case .createNextMonth = command, let id = result.ids.first { selectedMonthID = id }
+        try reload(selectLatest: selectLatest)
+    }
+
+    // MARK: Server
+
+    var isUsingServer: Bool { remote != nil }
+    var serverSettings: ServerSettings? { settingsStore.load() }
+
+    /// Switches to a server: fetches its data first, so a wrong address or key changes nothing.
+    func connect(_ settings: ServerSettings, session: URLSession = RemoteClient.defaultSession) async throws {
+        let client = try RemoteClient(settings: settings, session: session)
+        guard let data = try await client.snapshot() else { throw RemoteError.server(304) }
+        try openCopy(data)
+        try settingsStore.save(settings)
+        remote = client
+        serverStatus = .upToDate(.now)
+        try reload(selectLatest: true)
+    }
+
+    /// Goes back to the local database, which was left untouched while the server was in use.
+    func disconnect() {
+        perform {
+            let local = try Database(url: localURL)
+            settingsStore.clear()
+            remote = nil
+            serverStatus = nil
+            database = local
+            try? FileManager.default.removeItem(at: cacheURL)
+            try reload(selectLatest: true)
+        }
+    }
+
+    /// Fetches the server's data if it changed. Failing leaves the last copy on screen.
+    func refreshFromServer() async {
+        guard let remote else { return }
+        serverStatus = .syncing
+        do {
+            if let data = try await remote.snapshot(knownVersion: try? database.dataVersion()) {
+                try openCopy(data)
+                try reload()
+            }
+            serverStatus = .upToDate(.now)
+        } catch {
+            serverStatus = .offline
+        }
+    }
+
+    /// Replaces everything on the server with the data this device held before it connected.
+    func uploadLocalData() async throws { try await uploadToServer(localURL) }
+
+    /// Replaces everything on the server with a database file.
+    func uploadToServer(_ file: URL) async throws {
+        guard let remote else { return }
+        try await remote.importDatabase(try Data(contentsOf: file))
+        await refreshFromServer()
+        try reload(selectLatest: true)
+        announce("dados enviados ao servidor.", systemImage: "externaldrive.fill.badge.checkmark")
+    }
+
+    private func openCopy(_ data: Data) throws {
+        try FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: cacheURL, options: .atomic)
+        database = try Database(url: cacheURL, readOnly: true)
+    }
+
+    // MARK: Backup
+
     func exportBackup(to url: URL) {
         perform {
             if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
@@ -212,8 +320,22 @@ final class AppStore: ObservableObject {
             announce("backup salvo. seus dados estão guardados.", systemImage: "externaldrive.fill.badge.checkmark")
         }
     }
+    /// With a server in use, the backup replaces the server's data: every device sees it.
     func importBackup(from url: URL) {
-        if perform({ try database.replaceDatabase(with: url); reloadAll(selectLatest: true) }) { announce("backup importado. tudo no lugar.", systemImage: "externaldrive.fill.badge.checkmark") }
+        guard remote != nil else {
+            if perform({ try database.replaceDatabase(with: url); reloadAll(selectLatest: true) }) { announce("backup importado. tudo no lugar.", systemImage: "externaldrive.fill.badge.checkmark") }
+            return
+        }
+        // The file may only be readable while the picker's permission lasts, so it is read now.
+        guard let copy = try? Data(contentsOf: url) else { errorMessage = "Não consegui ler esse backup."; return }
+        Task {
+            do {
+                let staged = FileManager.default.temporaryDirectory.appendingPathComponent("import-\(UUID().uuidString).sqlite")
+                try copy.write(to: staged)
+                defer { try? FileManager.default.removeItem(at: staged) }
+                try await uploadToServer(staged)
+            } catch { errorMessage = error.localizedDescription }
+        }
     }
 
     /// Shows a short confirmation that goes away by itself.
@@ -230,4 +352,11 @@ final class AppStore: ObservableObject {
     private func perform(_ action: () throws -> Void) -> Bool {
         do { try action(); return true } catch { errorMessage = error.localizedDescription; return false }
     }
+}
+
+enum ServerStatus: Equatable {
+    case syncing
+    case upToDate(Date)
+    /// The server can't be reached: the last copy stays on screen and nothing can be recorded.
+    case offline
 }

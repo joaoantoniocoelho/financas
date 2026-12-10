@@ -5,22 +5,36 @@ import CSQLite
 import SQLite3
 #endif
 
-enum DatabaseError: LocalizedError {
+public enum DatabaseError: LocalizedError {
     case message(String)
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self { case .message(let text): return text }
     }
 }
 
-final class Database {
+public final class Database {
     private var handle: OpaquePointer?
-    let url: URL
-    private let today: Date
+    public let url: URL
+    public let isReadOnly: Bool
+    private let fixedToday: Date?
     private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+    private var transactionDepth = 0
 
-    init(url: URL = Database.defaultURL, today: Date = .now) throws {
+    /// A process can stay up for weeks, so "today" is read when it is needed. Tests pin it.
+    private var today: Date { fixedToday ?? Date() }
+
+    /// `readOnly` opens a copy received from a server exactly as it is: no migration and no
+    /// default data, so what is shown is what the server holds.
+    public init(url: URL = Database.defaultURL, today: Date? = nil, readOnly: Bool = false) throws {
         self.url = url
-        self.today = today
+        self.fixedToday = today
+        self.isReadOnly = readOnly
+        if readOnly {
+            guard sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
+                throw DatabaseError.message("Não foi possível abrir o banco SQLite.")
+            }
+            return
+        }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard sqlite3_open(url.path, &handle) == SQLITE_OK else {
             throw DatabaseError.message("Não foi possível abrir o banco SQLite.")
@@ -34,7 +48,7 @@ final class Database {
 
     deinit { sqlite3_close(handle) }
 
-    static var defaultURL: URL {
+    public static var defaultURL: URL {
         // Demos and screenshots can point the app at another file without touching real data.
         if let path = ProcessInfo.processInfo.environment["FINANCAS_DATABASE"], !path.isEmpty {
             return URL(fileURLWithPath: path)
@@ -139,6 +153,25 @@ final class Database {
         return found
     }
 
+    /// Runs `body` as one unit: everything it writes is kept, or nothing is. Calls can nest.
+    @discardableResult
+    public func transaction<T>(_ body: () throws -> T) throws -> T {
+        let name = "tx_\(transactionDepth)"
+        try execute("SAVEPOINT \(name)")
+        transactionDepth += 1
+        do {
+            let value = try body()
+            transactionDepth -= 1
+            try execute("RELEASE SAVEPOINT \(name)")
+            return value
+        } catch {
+            transactionDepth -= 1
+            try? execute("ROLLBACK TO SAVEPOINT \(name)")
+            try? execute("RELEASE SAVEPOINT \(name)")
+            throw error
+        }
+    }
+
     func execute(_ sql: String, bindings: [Any?] = []) throws {
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK else {
@@ -154,7 +187,7 @@ final class Database {
         }
     }
 
-    private func rows(_ sql: String, bindings: [Any?] = [], map: (OpaquePointer) -> Void) throws {
+    func rows(_ sql: String, bindings: [Any?] = [], map: (OpaquePointer) -> Void) throws {
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK else { throw lastError() }
         defer { sqlite3_finalize(statement) }
@@ -185,10 +218,20 @@ final class Database {
 
     /// Dates are stored as calendar days ("2026-09-26") in the user's time zone. The formatter's
     /// default is UTC, which shifted days backwards in Brazil and saved late-evening entries as the next day.
-    private static let iso: ISO8601DateFormatter = {
+    static let iso: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter(); f.formatOptions = [.withFullDate]; f.timeZone = .current; return f
     }()
-    private func text(_ statement: OpaquePointer, _ column: Int32) -> String {
+
+    /// Updating a row another client already deleted would still move the balance, with nothing to show for it.
+    private func requireRow(_ id: Int64, in table: String) throws {
+        var found = false
+        try rows("SELECT 1 FROM \(table) WHERE id=?", bindings: [id]) { _ in found = true }
+        guard found else { throw DatabaseError.message("Esse lançamento não existe mais. Atualize e tente de novo.") }
+    }
+
+    var lastInsertedID: Int64 { sqlite3_last_insert_rowid(handle) }
+
+    func text(_ statement: OpaquePointer, _ column: Int32) -> String {
         guard let raw = sqlite3_column_text(statement, column) else { return "" }
         return String(cString: raw)
     }
@@ -200,7 +243,7 @@ final class Database {
         sqlite3_column_type(statement, column) == SQLITE_NULL ? nil : Int(sqlite3_column_int(statement, column))
     }
 
-    func months() throws -> [BudgetMonth] {
+    public func months() throws -> [BudgetMonth] {
         var result: [BudgetMonth] = []
         try rows("SELECT id, year, month, initial_balance, current_balance, balance_date FROM months ORDER BY year, month") { s in
             result.append(BudgetMonth(id: sqlite3_column_int64(s, 0), year: Int(sqlite3_column_int(s, 1)), month: Int(sqlite3_column_int(s, 2)), initialBalance: sqlite3_column_double(s, 3), currentBalance: sqlite3_column_double(s, 4), balanceDate: optionalDate(s, 5)))
@@ -208,13 +251,33 @@ final class Database {
         return result
     }
 
-    @discardableResult func createMonth(year: Int, month: Int, initialBalance: Double = 0, balanceDate: Date? = nil) throws -> Int64 {
-        try execute("INSERT INTO months(year, month, initial_balance, current_balance, balance_date) VALUES(?,?,?,?,?)", bindings: [year, month, initialBalance, initialBalance, balanceDate])
-        let id = sqlite3_last_insert_rowid(handle)
-        try instantiateRecurring(monthID: id)
-        try copyFixedIncomes(to: id)
-        try copyInvestmentPlans(to: id, year: year, month: month)
-        return id
+    @discardableResult public func createMonth(year: Int, month: Int, initialBalance: Double = 0, balanceDate: Date? = nil) throws -> Int64 {
+        try transaction {
+            try execute("INSERT INTO months(year, month, initial_balance, current_balance, balance_date) VALUES(?,?,?,?,?)", bindings: [year, month, initialBalance, initialBalance, balanceDate])
+            let id = sqlite3_last_insert_rowid(handle)
+            try instantiateRecurring(monthID: id)
+            try copyFixedIncomes(to: id)
+            try copyInvestmentPlans(to: id, year: year, month: month)
+            return id
+        }
+    }
+
+    /// The month after the latest one. With no months yet, the month after the current one.
+    @discardableResult public func createNextMonth() throws -> Int64 {
+        let calendar = Calendar.current
+        let base = try months().last.map { ($0.year, $0.month) } ?? (calendar.component(.year, from: today), calendar.component(.month, from: today))
+        let next = base.1 == 12 ? (base.0 + 1, 1) : (base.0, base.1 + 1)
+        return try createMonth(year: next.0, month: next.1)
+    }
+
+    /// Where an entry sent without a month belongs: the month of its date, or the latest one.
+    public func resolveMonthID(for date: Date?) throws -> Int64 {
+        let all = try months()
+        guard let latest = all.last else { throw DatabaseError.message("Ainda não existe nenhum mês. Crie o primeiro mês antes de lançar.") }
+        let calendar = Calendar.current
+        let day = date ?? today
+        let match = all.first { $0.year == calendar.component(.year, from: day) && $0.month == calendar.component(.month, from: day) }
+        return (match ?? latest).id
     }
 
     private func copyFixedIncomes(to monthID: Int64) throws {
@@ -251,26 +314,27 @@ final class Database {
         }
     }
 
-    static let defaultMonthlyInvestmentGoal = 3000.0
+    public static let defaultMonthlyInvestmentGoal = 3000.0
 
     /// The goal used by months without their own investment plan.
-    func monthlyInvestmentGoal() throws -> Double {
+    public func monthlyInvestmentGoal() throws -> Double {
         var value = Self.defaultMonthlyInvestmentGoal
         try rows("SELECT value FROM app_settings WHERE key='monthly_investment_goal'") { value = sqlite3_column_double($0,0) }
         return value
     }
 
-    func setMonthlyInvestmentGoal(_ value: Double) throws {
+    public func setMonthlyInvestmentGoal(_ value: Double) throws {
         try execute("INSERT INTO app_settings(key,value) VALUES('monthly_investment_goal',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", bindings:[value])
     }
 
-    func updateMonth(_ month: BudgetMonth) throws {
+    public func updateMonth(_ month: BudgetMonth) throws {
+        try requireRow(month.id, in: "months")
         try execute("UPDATE months SET initial_balance=?, current_balance=?, balance_date=? WHERE id=?", bindings: [month.initialBalance, month.currentBalance, month.balanceDate, month.id])
     }
 
-    func deleteMonth(_ id: Int64) throws { try execute("DELETE FROM months WHERE id=?", bindings: [id]) }
+    public func deleteMonth(_ id: Int64) throws { try execute("DELETE FROM months WHERE id=?", bindings: [id]) }
 
-    func incomes(monthID: Int64) throws -> [Income] {
+    public func incomes(monthID: Int64) throws -> [Income] {
         var result: [Income] = []
         try rows("SELECT id,month_id,date,description,category,amount,expected_day,status,is_fixed FROM income_entries WHERE month_id=? ORDER BY COALESCE(date,''), COALESCE(expected_day,99), id", bindings: [monthID]) { s in
             result.append(Income(id: sqlite3_column_int64(s,0), monthID: sqlite3_column_int64(s,1), date: optionalDate(s,2), description: text(s,3), category: text(s,4), amount: sqlite3_column_double(s,5), expectedDay: optionalInt(s,6), status: IncomeStatus(rawValue: text(s,7)) ?? .pending, isFixed: sqlite3_column_int(s,8) != 0))
@@ -278,8 +342,18 @@ final class Database {
         return result
     }
 
-    func saveIncome(_ item: Income) throws {
-        let oldEffect = item.id == 0 ? 0 : try incomeBalanceEffect(id: item.id)
+    @discardableResult public func saveIncome(_ item: Income) throws -> Int64 {
+        try transaction { try saveIncomeUnguarded(item) }
+    }
+
+    private func saveIncomeUnguarded(_ newItem: Income) throws -> Int64 {
+        var item = newItem
+        var oldEffect = 0.0
+        if item.id != 0 {
+            try requireRow(item.id, in: "income_entries")
+            // The stored month is the one whose balance carries this entry, whatever the client sent.
+            (item.monthID, oldEffect) = try incomeBalanceRecord(id: item.id)
+        }
         var savedID = item.id
         if item.id == 0 {
             try execute("INSERT INTO income_entries(month_id,date,description,category,amount,expected_day,status,is_fixed) VALUES(?,?,?,?,?,?,?,?)", bindings: [item.monthID,item.date,item.description,item.category,item.amount,item.expectedDay,item.status.rawValue,item.isFixed])
@@ -290,14 +364,17 @@ final class Database {
         let newEffect = incomeBalanceEffect(item)
         try adjustBalance(monthID: item.monthID, by: newEffect - oldEffect)
         try execute("UPDATE income_entries SET balance_applied=? WHERE id=?",bindings:[newEffect != 0,savedID])
+        return savedID
     }
-    func deleteIncome(_ id: Int64) throws {
-        let (monthID, effect) = try incomeBalanceRecord(id: id)
-        try execute("DELETE FROM income_entries WHERE id=?", bindings: [id])
-        try adjustBalance(monthID: monthID, by: -effect)
+    public func deleteIncome(_ id: Int64) throws {
+        try transaction {
+            let (monthID, effect) = try incomeBalanceRecord(id: id)
+            try execute("DELETE FROM income_entries WHERE id=?", bindings: [id])
+            try adjustBalance(monthID: monthID, by: -effect)
+        }
     }
 
-    func recurringExpenses() throws -> [RecurringExpense] {
+    public func recurringExpenses() throws -> [RecurringExpense] {
         var result: [RecurringExpense] = []
         try rows("SELECT id,description,category,amount,due_day,payment_method,notes,active FROM recurring_expenses ORDER BY active DESC, description") { s in
             result.append(RecurringExpense(id: sqlite3_column_int64(s,0), description: text(s,1), category: text(s,2), amount: sqlite3_column_double(s,3), dueDay: optionalInt(s,4), paymentMethod: PaymentMethod(rawValue: text(s,5)) ?? .pix, notes: text(s,6), active: sqlite3_column_int(s,7) != 0))
@@ -305,7 +382,23 @@ final class Database {
         return result
     }
 
-    @discardableResult func saveRecurring(_ item: RecurringExpense) throws -> Int64 {
+    /// Saves the recurring expense and, when `monthID` is given, books it in that month right away.
+    @discardableResult public func saveRecurring(_ item: RecurringExpense, addToMonthID monthID: Int64?) throws -> Int64 {
+        try transaction {
+            let recurringID = try saveRecurring(item)
+            guard let monthID else { return recurringID }
+            try instantiateRecurring(monthID: monthID)
+            if var expense = try expenses(monthID: monthID).first(where: { $0.recurringID == recurringID }) {
+                expense.date = today
+                expense.status = expense.paymentMethod == .card ? .pending : .paid
+                try saveExpense(expense)
+            }
+            return recurringID
+        }
+    }
+
+    @discardableResult public func saveRecurring(_ item: RecurringExpense) throws -> Int64 {
+        if item.id != 0 { try requireRow(item.id, in: "recurring_expenses") }
         if item.id == 0 {
             try execute("INSERT INTO recurring_expenses(description,category,amount,due_day,payment_method,notes,active) VALUES(?,?,?,?,?,?,?)", bindings: [item.description,item.category,item.amount,item.dueDay,item.paymentMethod.rawValue,item.notes,item.active])
             return sqlite3_last_insert_rowid(handle)
@@ -314,9 +407,9 @@ final class Database {
             return item.id
         }
     }
-    func deleteRecurring(_ id: Int64) throws { try execute("DELETE FROM recurring_expenses WHERE id=?", bindings: [id]) }
+    public func deleteRecurring(_ id: Int64) throws { try execute("DELETE FROM recurring_expenses WHERE id=?", bindings: [id]) }
 
-    func instantiateRecurring(monthID: Int64) throws {
+    public func instantiateRecurring(monthID: Int64) throws {
         try execute("""
         INSERT INTO monthly_expenses(month_id,recurring_id,description,category,amount,payment_method,status,notes,is_recurring)
         SELECT ?,id,description,category,amount,payment_method,'Pendente',notes,1
@@ -325,7 +418,7 @@ final class Database {
         """, bindings: [monthID, monthID])
     }
 
-    func expenses(monthID: Int64) throws -> [Expense] {
+    public func expenses(monthID: Int64) throws -> [Expense] {
         var result: [Expense] = []
         try rows("SELECT id,month_id,recurring_id,date,description,category,amount,payment_method,status,competence_year,competence_month,notes,is_recurring,included_in_initial_balance FROM monthly_expenses WHERE month_id=? AND excluded=0 ORDER BY is_recurring DESC, COALESCE(date,''), description", bindings: [monthID]) { s in
             result.append(Expense(id: sqlite3_column_int64(s,0), monthID: sqlite3_column_int64(s,1), recurringID: sqlite3_column_type(s,2) == SQLITE_NULL ? nil : sqlite3_column_int64(s,2), date: optionalDate(s,3), description: text(s,4), category: text(s,5), amount: sqlite3_column_double(s,6), paymentMethod: PaymentMethod(rawValue: text(s,7)) ?? .pix, status: ExpenseStatus(rawValue: text(s,8)) ?? .pending, competenceYear: optionalInt(s,9), competenceMonth: optionalInt(s,10), notes: text(s,11), isRecurring: sqlite3_column_int(s,12) != 0, includedInInitialBalance: sqlite3_column_int(s,13) != 0))
@@ -333,28 +426,28 @@ final class Database {
         return result
     }
 
-    func saveExpenseBatch(_ items: [Expense]) throws {
+    @discardableResult public func saveExpenseBatch(_ items: [Expense]) throws -> [Int64] {
         guard !items.isEmpty, items.count <= 30,
               items.allSatisfy({ $0.id == 0 && !$0.isRecurring && $0.amount.isFinite && $0.amount > 0 && !$0.description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
             throw DatabaseError.message("Não consegui entender essa lista de gastos. Tente de novo.")
         }
-        try execute("SAVEPOINT expense_batch")
-        do {
-            for item in items { try saveExpense(item) }
-            try execute("RELEASE SAVEPOINT expense_batch")
-        } catch {
-            try? execute("ROLLBACK TO SAVEPOINT expense_batch")
-            try? execute("RELEASE SAVEPOINT expense_batch")
-            throw error
-        }
+        return try transaction { try items.map { try saveExpense($0) } }
     }
 
-    func saveExpense(_ newItem: Expense) throws {
+    @discardableResult public func saveExpense(_ newItem: Expense) throws -> Int64 {
+        try transaction { try saveExpenseUnguarded(newItem) }
+    }
+
+    private func saveExpenseUnguarded(_ newItem: Expense) throws -> Int64 {
         var item = newItem
         if item.id == 0 && !item.isRecurring {
             item.status = item.paymentMethod == .card ? .invoice : .paid
         }
-        let oldEffect = item.id == 0 ? 0 : try expenseBalanceEffect(id: item.id)
+        var oldEffect = 0.0
+        if item.id != 0 {
+            try requireRow(item.id, in: "monthly_expenses")
+            (item.monthID, oldEffect) = try expenseBalanceRecord(id: item.id)
+        }
         var savedID = item.id
         if item.id == 0 {
             try execute("INSERT INTO monthly_expenses(month_id,recurring_id,date,description,category,amount,payment_method,status,competence_year,competence_month,notes,is_recurring,included_in_initial_balance) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", bindings: [item.monthID,item.recurringID,item.date,item.description,item.category,item.amount,item.paymentMethod.rawValue,item.status.rawValue,item.competenceYear,item.competenceMonth,item.notes,item.isRecurring,item.includedInInitialBalance])
@@ -365,38 +458,57 @@ final class Database {
         let newEffect = expenseBalanceEffect(item)
         try adjustBalance(monthID: item.monthID, by: newEffect - oldEffect)
         try execute("UPDATE monthly_expenses SET balance_applied=? WHERE id=?",bindings:[newEffect != 0,savedID])
+        return savedID
     }
 
-    func deleteExpense(_ id: Int64) throws {
-        let (monthID, effect) = try expenseBalanceRecord(id: id)
-        var recurring = false
-        try rows("SELECT is_recurring FROM monthly_expenses WHERE id=?", bindings: [id]) { recurring = sqlite3_column_int($0, 0) != 0 }
-        if recurring {
-            try execute("UPDATE monthly_expenses SET excluded=1,balance_applied=0 WHERE id=?", bindings: [id])
-        } else {
-            try execute("DELETE FROM monthly_expenses WHERE id=?", bindings: [id])
-        }
-        try adjustBalance(monthID: monthID, by: -effect)
+    public func expense(id: Int64) throws -> Expense? {
+        var monthID: Int64?
+        try rows("SELECT month_id FROM monthly_expenses WHERE id=? AND excluded=0", bindings: [id]) { monthID = sqlite3_column_int64($0, 0) }
+        guard let monthID else { return nil }
+        return try expenses(monthID: monthID).first { $0.id == id }
     }
-    func invoicePrepaidAmount(monthID: Int64) throws -> Double {
+
+    public func income(id: Int64) throws -> Income? {
+        var monthID: Int64?
+        try rows("SELECT month_id FROM income_entries WHERE id=?", bindings: [id]) { monthID = sqlite3_column_int64($0, 0) }
+        guard let monthID else { return nil }
+        return try incomes(monthID: monthID).first { $0.id == id }
+    }
+
+    public func deleteExpense(_ id: Int64) throws {
+        try transaction {
+            let (monthID, effect) = try expenseBalanceRecord(id: id)
+            var recurring = false
+            try rows("SELECT is_recurring FROM monthly_expenses WHERE id=?", bindings: [id]) { recurring = sqlite3_column_int($0, 0) != 0 }
+            if recurring {
+                try execute("UPDATE monthly_expenses SET excluded=1,balance_applied=0 WHERE id=?", bindings: [id])
+            } else {
+                try execute("DELETE FROM monthly_expenses WHERE id=?", bindings: [id])
+            }
+            try adjustBalance(monthID: monthID, by: -effect)
+        }
+    }
+    public func invoicePrepaidAmount(monthID: Int64) throws -> Double {
         var total = 0.0
         try rows("SELECT COALESCE(SUM(amount),0) FROM invoice_payments WHERE month_id=?", bindings: [monthID]) { total = sqlite3_column_double($0, 0) }
         return total
     }
 
-    func payInvoice(monthID: Int64, status: ExpenseStatus = .paid) throws {
+    public func payInvoice(monthID: Int64, status: ExpenseStatus = .paid) throws {
         guard status == .paid || status == .prepaid else {
             throw DatabaseError.message("Esse gasto não está na fatura, então não dá para quitá-lo por aqui.")
         }
         var total = 0.0
         let prepaid = try invoicePrepaidAmount(monthID: monthID)
         try rows("SELECT COALESCE(SUM(amount),0) FROM monthly_expenses WHERE month_id=? AND status='Na fatura' AND balance_applied=0", bindings:[monthID]) { total = sqlite3_column_double($0,0) }
-        try execute("UPDATE monthly_expenses SET status=?, balance_applied=1 WHERE month_id=? AND status='Na fatura'", bindings: [status.rawValue, monthID])
-        try execute("DELETE FROM invoice_payments WHERE month_id=?", bindings: [monthID])
-        try adjustBalance(monthID: monthID, by: -(total - prepaid))
+        try transaction {
+            try execute("UPDATE monthly_expenses SET status=?, balance_applied=1 WHERE month_id=? AND status='Na fatura'", bindings: [status.rawValue, monthID])
+            try execute("DELETE FROM invoice_payments WHERE month_id=?", bindings: [monthID])
+            try adjustBalance(monthID: monthID, by: -(total - prepaid))
+        }
     }
 
-    func prepayInvoice(monthID: Int64, amount: Double) throws {
+    public func prepayInvoice(monthID: Int64, amount: Double) throws {
         guard amount > 0 else { throw DatabaseError.message("Qual é o valor? Ele precisa ser maior que zero.") }
         var total = 0.0
         try rows("SELECT COALESCE(SUM(amount),0) FROM monthly_expenses WHERE month_id=? AND status='Na fatura' AND balance_applied=0", bindings:[monthID]) { total = sqlite3_column_double($0,0) }
@@ -406,24 +518,35 @@ final class Database {
             throw DatabaseError.message("Esse valor passa do que falta pagar na fatura. Quer ajustar?")
         }
 
-        if abs(amount - remaining) <= 0.005 {
-            try execute("UPDATE monthly_expenses SET status=?, balance_applied=1 WHERE month_id=? AND status='Na fatura'", bindings: [ExpenseStatus.prepaid.rawValue, monthID])
-            try execute("DELETE FROM invoice_payments WHERE month_id=?", bindings: [monthID])
-        } else {
-            try execute("INSERT INTO invoice_payments(month_id,amount,date) VALUES(?,?,?)", bindings: [monthID, amount, today])
+        try transaction {
+            if abs(amount - remaining) <= 0.005 {
+                try execute("UPDATE monthly_expenses SET status=?, balance_applied=1 WHERE month_id=? AND status='Na fatura'", bindings: [ExpenseStatus.prepaid.rawValue, monthID])
+                try execute("DELETE FROM invoice_payments WHERE month_id=?", bindings: [monthID])
+            } else {
+                try execute("INSERT INTO invoice_payments(month_id,amount,date) VALUES(?,?,?)", bindings: [monthID, amount, today])
+            }
+            try adjustBalance(monthID: monthID, by: -amount)
         }
-        try adjustBalance(monthID: monthID, by: -amount)
     }
 
-    func investments(monthID: Int64) throws -> [Investment] {
+    public func investments(monthID: Int64) throws -> [Investment] {
         var result: [Investment] = []
         try rows("SELECT id,month_id,planned_date,planned_amount,actual_amount,status FROM investments WHERE month_id=? ORDER BY planned_date", bindings: [monthID]) { s in
             result.append(Investment(id: sqlite3_column_int64(s,0), monthID: sqlite3_column_int64(s,1), plannedDate: optionalDate(s,2) ?? .now, plannedAmount: sqlite3_column_double(s,3), actualAmount: sqlite3_column_double(s,4), status: InvestmentStatus(rawValue: text(s,5)) ?? .pending))
         }
         return result
     }
-    func saveInvestment(_ item: Investment) throws {
-        let oldEffect = item.id == 0 ? 0 : try investmentBalanceEffect(id: item.id)
+    @discardableResult public func saveInvestment(_ item: Investment) throws -> Int64 {
+        try transaction { try saveInvestmentUnguarded(item) }
+    }
+
+    private func saveInvestmentUnguarded(_ newItem: Investment) throws -> Int64 {
+        var item = newItem
+        var oldEffect = 0.0
+        if item.id != 0 {
+            try requireRow(item.id, in: "investments")
+            (item.monthID, oldEffect) = try investmentBalanceRecord(id: item.id)
+        }
         var savedID = item.id
         if item.id == 0 {
             try execute("INSERT INTO investments(month_id,planned_date,planned_amount,actual_amount,status) VALUES(?,?,?,?,?)", bindings: [item.monthID,item.plannedDate,item.plannedAmount,item.actualAmount,item.status.rawValue])
@@ -434,14 +557,17 @@ final class Database {
         let newEffect = investmentBalanceEffect(item)
         try adjustBalance(monthID: item.monthID, by: newEffect - oldEffect)
         try execute("UPDATE investments SET balance_applied=? WHERE id=?",bindings:[newEffect != 0,savedID])
+        return savedID
     }
-    func deleteInvestment(_ id: Int64) throws {
-        let (monthID, effect) = try investmentBalanceRecord(id: id)
-        try execute("DELETE FROM investments WHERE id=?", bindings: [id])
-        try adjustBalance(monthID: monthID, by: -effect)
+    public func deleteInvestment(_ id: Int64) throws {
+        try transaction {
+            let (monthID, effect) = try investmentBalanceRecord(id: id)
+            try execute("DELETE FROM investments WHERE id=?", bindings: [id])
+            try adjustBalance(monthID: monthID, by: -effect)
+        }
     }
 
-    func investmentFunds() throws -> [InvestmentFund] {
+    public func investmentFunds() throws -> [InvestmentFund] {
         var result:[InvestmentFund] = []
         try rows("""
         SELECT f.id,f.name,f.opening_balance,f.is_emergency_reserve,f.asset_type,
@@ -465,7 +591,7 @@ final class Database {
 
     /// Saves a fund's details. `currentBalance` is taken as the corrected balance: the opening balance is
     /// adjusted so it holds with the existing movements, without recording a contribution or touching the account.
-    func saveInvestmentFund(_ item:InvestmentFund) throws {
+    public func saveInvestmentFund(_ item:InvestmentFund) throws {
         let name = item.name.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !name.isEmpty else { throw DatabaseError.message("Que nome damos a esse investimento?") }
         var duplicate = false
@@ -486,7 +612,7 @@ final class Database {
         }
     }
 
-    func deleteInvestmentFund(_ id:Int64) throws {
+    public func deleteInvestmentFund(_ id:Int64) throws {
         guard try movementCount(fundID:id) == 0 else { throw DatabaseError.message("Esse investimento tem movimentações registradas. Exclua as movimentações antes de excluí-lo.") }
         try execute("DELETE FROM investment_funds WHERE id=?",bindings:[id])
     }
@@ -503,7 +629,7 @@ final class Database {
         return value
     }
 
-    func investmentMovements(monthID:Int64) throws -> [InvestmentMovement] {
+    public func investmentMovements(monthID:Int64) throws -> [InvestmentMovement] {
         var result:[InvestmentMovement] = []
         try rows("SELECT id,month_id,fund_id,date,kind,amount,notes,balance_applied FROM investment_movements WHERE month_id=? ORDER BY date DESC,id DESC",bindings:[monthID]) { s in
             result.append(InvestmentMovement(
@@ -515,7 +641,7 @@ final class Database {
         return result
     }
 
-    func saveInvestmentMovement(_ item:InvestmentMovement) throws {
+    @discardableResult public func saveInvestmentMovement(_ item:InvestmentMovement) throws -> Int64 {
         guard item.amount > 0 else { throw DatabaseError.message("Qual é o valor? Ele precisa ser maior que zero.") }
         var foreign = false
         try rows("SELECT 1 FROM investment_funds WHERE id=? AND asset_type=?",bindings:[item.fundID,InvestmentAssetType.currency.rawValue]) { _ in foreign = true }
@@ -528,32 +654,25 @@ final class Database {
             throw DatabaseError.message("Esse resgate é maior que o saldo do fundo. Quer ajustar o valor?")
         }
 
-        try execute("BEGIN")
-        do {
+        return try transaction {
+            var savedID = item.id
             if let old {
                 if old.balanceApplied { try adjustBalance(monthID:old.monthID,by:-accountEffect(kind:old.kind,amount:old.amount)) }
                 try execute("UPDATE investment_movements SET month_id=?,fund_id=?,date=?,kind=?,amount=?,notes=?,balance_applied=? WHERE id=?",bindings:[item.monthID,item.fundID,item.date,item.kind.rawValue,item.amount,item.notes,item.balanceApplied,item.id])
             } else {
                 try execute("INSERT INTO investment_movements(month_id,fund_id,date,kind,amount,notes,balance_applied) VALUES(?,?,?,?,?,?,?)",bindings:[item.monthID,item.fundID,item.date,item.kind.rawValue,item.amount,item.notes,item.balanceApplied])
+                savedID = sqlite3_last_insert_rowid(handle)
             }
             if item.balanceApplied { try adjustBalance(monthID:item.monthID,by:accountEffect(kind:item.kind,amount:item.amount)) }
-            try execute("COMMIT")
-        } catch {
-            try? execute("ROLLBACK")
-            throw error
+            return savedID
         }
     }
 
-    func deleteInvestmentMovement(_ id:Int64) throws {
+    public func deleteInvestmentMovement(_ id:Int64) throws {
         let old = try investmentMovementRecord(id:id)
-        try execute("BEGIN")
-        do {
+        try transaction {
             try execute("DELETE FROM investment_movements WHERE id=?",bindings:[id])
             if old.balanceApplied { try adjustBalance(monthID:old.monthID,by:-accountEffect(kind:old.kind,amount:old.amount)) }
-            try execute("COMMIT")
-        } catch {
-            try? execute("ROLLBACK")
-            throw error
         }
     }
 
@@ -585,22 +704,14 @@ final class Database {
     private func incomeBalanceEffect(_ item: Income) -> Double { item.status == .received ? item.amount : 0 }
     private func expenseBalanceEffect(_ item: Expense) -> Double { !item.includedInInitialBalance && [.paid,.prepaid].contains(item.status) ? -item.amount : 0 }
     private func investmentBalanceEffect(_ item: Investment) -> Double { item.status == .completed ? -item.actualAmount : 0 }
-    private func incomeBalanceEffect(id:Int64)throws->Double { let (_,effect)=try incomeBalanceRecord(id:id);return effect }
-    private func expenseBalanceEffect(id:Int64)throws->Double { let (_,effect)=try expenseBalanceRecord(id:id);return effect }
-    private func investmentBalanceEffect(id:Int64)throws->Double { let (_,effect)=try investmentBalanceRecord(id:id);return effect }
     private func incomeBalanceRecord(id:Int64)throws->(Int64,Double) { var value:(Int64,Double)=(0,0);try rows("SELECT month_id,amount,status,balance_applied FROM income_entries WHERE id=?",bindings:[id]){let applied=sqlite3_column_int($0,3) != 0;value=(sqlite3_column_int64($0,0),applied && text($0,2)==IncomeStatus.received.rawValue ? sqlite3_column_double($0,1):0)};return value }
     private func expenseBalanceRecord(id:Int64)throws->(Int64,Double) { var value:(Int64,Double)=(0,0);try rows("SELECT month_id,amount,status,balance_applied FROM monthly_expenses WHERE id=?",bindings:[id]){let paid=[ExpenseStatus.paid.rawValue,ExpenseStatus.prepaid.rawValue].contains(text($0,2));let applied=sqlite3_column_int($0,3) != 0;value=(sqlite3_column_int64($0,0),paid && applied ? -sqlite3_column_double($0,1):0)};return value }
     private func investmentBalanceRecord(id:Int64)throws->(Int64,Double) { var value:(Int64,Double)=(0,0);try rows("SELECT month_id,actual_amount,status,balance_applied FROM investments WHERE id=?",bindings:[id]){let applied=sqlite3_column_int($0,3) != 0;value=(sqlite3_column_int64($0,0),applied && text($0,2)==InvestmentStatus.completed.rawValue ? -sqlite3_column_double($0,1):0)};return value }
 
     private func seedIfNeeded() throws {
-        try execute("BEGIN")
-        do {
+        try transaction {
             for name in ["Moradia","Carro","Saúde","Educação","Assinaturas","SaaS / Projetos","Lazer","Outros"] { try execute("INSERT OR IGNORE INTO categories(name,kind) VALUES(?,'recurring')", bindings: [name]) }
             for name in ["Mercado","Alimentação fora","Lazer","Compras","Transporte/Uber","Pets","Presentes","Viagens","Outros"] { try execute("INSERT OR IGNORE INTO categories(name,kind) VALUES(?,'variable')", bindings: [name]) }
-            try execute("COMMIT")
-        } catch {
-            try? execute("ROLLBACK")
-            throw error
         }
     }
 
@@ -612,7 +723,26 @@ final class Database {
         try execute("INSERT INTO investment_funds(name,opening_balance,is_emergency_reserve) VALUES(?,?,0)",bindings:["Vinland Incentivado Debêntures",2289.43])
     }
 
-    func replaceDatabase(with source: URL) throws {
+    /// Counts every change made through `apply`. A client compares it to know whether its copy is current.
+    public func dataVersion() throws -> Int64 {
+        var value: Int64 = 0
+        try rows("SELECT value FROM app_metadata WHERE key='data_version'") { value = Int64(text($0, 0)) ?? 0 }
+        return value
+    }
+
+    public func setDataVersion(_ value: Int64) throws {
+        try execute("INSERT OR REPLACE INTO app_metadata(key,value) VALUES('data_version',?)", bindings: [String(value)])
+    }
+
+    /// Writes a consistent copy of the whole database. Copying the file while it is in use is not safe.
+    public func writeSnapshot(to destination: URL) throws {
+        guard transactionDepth == 0 else { throw DatabaseError.message("Não dá para copiar o banco no meio de uma gravação.") }
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }
+        try execute("VACUUM INTO ?", bindings: [destination.path])
+    }
+
+    public func replaceDatabase(with source: URL) throws {
         guard source.standardizedFileURL != url.standardizedFileURL else { return }
         var candidate: OpaquePointer?
         guard sqlite3_open_v2(source.path, &candidate, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
@@ -628,12 +758,12 @@ final class Database {
         let temporary = url.deletingLastPathComponent().appendingPathComponent("import-\(UUID().uuidString).sqlite")
         try FileManager.default.copyItem(at: source, to: temporary)
         sqlite3_close(handle); handle = nil
-        do {
-            _ = try FileManager.default.replaceItemAt(url, withItemAt: temporary)
-        } catch {
+        // rename swaps the file in one step on every platform, so there is never a moment without a database.
+        // FileManager.replaceItemAt fails on Linux and can leave the original missing.
+        guard rename(temporary.path, url.path) == 0 else {
             try? FileManager.default.removeItem(at: temporary)
             guard sqlite3_open(url.path, &handle) == SQLITE_OK else { throw DatabaseError.message("Falha ao reabrir o banco atual após a importação.") }
-            throw error
+            throw DatabaseError.message("Não consegui substituir o banco atual pelo backup.")
         }
         guard sqlite3_open(url.path, &handle) == SQLITE_OK else { throw DatabaseError.message("Não consegui ler esse backup.") }
         try execute("PRAGMA foreign_keys = ON")
@@ -654,7 +784,7 @@ final class Database {
         try execute("INSERT OR REPLACE INTO app_metadata(key,value) VALUES('manual_card_invoice_mode_v1','1')")
     }
 
-    func applyDueCardInvoices(on date: Date) throws {
+    public func applyDueCardInvoices(on date: Date) throws {
         let calendar = Calendar(identifier: .gregorian)
         let today = calendar.startOfDay(for: date)
         let dueDayByRecurringID = Dictionary(uniqueKeysWithValues: try recurringExpenses().compactMap { item -> (Int64, Int)? in

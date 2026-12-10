@@ -1,0 +1,16 @@
+.git
+.github
+.build
+Server/.build
+dist
+docs
+iOS
+Resources
+scripts
+Sources/Financas
+Tests/FinancasTests
+data
+*.sqlite
+*.sqlite-*
+.env
+.env.*

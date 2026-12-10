@@ -2,7 +2,7 @@
   <img src="Resources/AppIcon.png" alt="Finanças icon: a serif lowercase f and an orange dot on a dark background" width="128" height="128">
   <h1>Finanças</h1>
   <p><strong>Your money, with clarity.</strong></p>
-  <p>A native app to organize your month, track expenses, and plan what comes next.<br>No account, no server. Your data stays on your Mac and iPhone.</p>
+  <p>A native app to organize your month, track expenses, and plan what comes next.<br>No account. Your data stays on your Mac and iPhone, or on a server you run yourself.</p>
   <p>
     <img src="https://img.shields.io/badge/macOS-14%2B-184D3D?style=flat-square" alt="macOS 14 or later">
     <img src="https://img.shields.io/badge/iOS-17%2B-184D3D?style=flat-square" alt="iOS 17 or later">
@@ -30,7 +30,7 @@
 | **Outflows** | One-off purchases and payments, with status filters. |
 | **Income** | Salaries, extra income, and the next expected fixed income. |
 | **Investments** | Funds, goals, contributions, withdrawals, and emergency reserve coverage. Euro balances stay in euros on their own page. |
-| **Settings** | Your name for the greeting, recurrences, local files, backup import or export, and local Ollama configuration. |
+| **Settings** | Your name for the greeting, recurrences, local files, backup import or export, the optional server, and local Ollama configuration. |
 
 ### Local AI assistant
 
@@ -114,7 +114,11 @@ The result is at **`dist/Financas.ipa`**. These tools register their own copy of
 
 ### Moving data between devices
 
-The Mac and the iPhone keep separate databases; nothing is synced. To copy one to the other, use **Settings → Backup**: export on one device, send the file with AirDrop or iCloud Drive, and import it on the other. Importing replaces all data on that device.
+By default the Mac and the iPhone keep separate databases; nothing is synced. To copy one to the other, use **Settings → Backup**: export on one device, send the file with AirDrop or iCloud Drive, and import it on the other. Importing replaces all data on that device.
+
+### One database for every device
+
+To have the iPhone, the Mac and your agents see the same data, run the optional server and connect each device in **Settings → Servidor**. The database then lives on the server; each device shows a copy of it and sends its changes there. Without a connection you can still look, but not record. Disconnecting returns a device to its own local database, which is never touched while the server is in use. See [The Finanças server](docs/server.md).
 
 The local AI assistant on the iPhone needs an Ollama server that the phone can reach on the local network. Set its address in Settings.
 
@@ -141,15 +145,20 @@ On the Mac, the SQLite database is at this path:
 
 On the iPhone, it lives inside the app's own storage. In **Settings**, you can export a backup, import a copy, or, on the Mac, reveal the file in Finder. **Importing replaces the current data.** The database and `.sqlite` backups are ignored by Git.
 
-This is a personal project: the first launch creates the structure, default data, and funds with the opening balances defined in [`Database.swift`](Sources/Financas/Database.swift). It does not create months or cash transactions. Review these values before using the project for your own finances.
+This is a personal project: the first launch creates the structure, default data, and funds with the opening balances defined in [`Database.swift`](Sources/FinancasCore/Database.swift). It does not create months or cash transactions. Review these values before using the project for your own finances.
 
 ## Development
 
 Interface in **SwiftUI**, charts with **Swift Charts**, macOS integration through **AppKit**, local persistence in **SQLite**, and structured local AI integration through Ollama.
 
+The money rules live in `Sources/FinancasCore`, with no interface code, so the server in `Server/` runs exactly what the app runs. Every change to the data is a `Command`, applied to the local database or sent to the server.
+
 ```bash
-swift test
+swift test                    # the rules and the app
+(cd Server && swift test)     # the server
 ```
+
+On Linux only the rules and the server build. Pull requests run both, on Linux and on macOS, in the `verify` workflow.
 
 To run the app against another database, for demos or screenshots, set `FINANCAS_DATABASE` to the path of a `.sqlite` file. Your real data is left untouched.
 

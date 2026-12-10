@@ -18,6 +18,10 @@ struct SettingsView: View {
     @AppStorage("ollamaModel") private var ollamaModel = "qwen3.5:9b"
     @State private var ollamaState: OllamaState = .idle
     @State private var ollamaTask: Task<Void, Never>?
+    @State private var server = ServerSettings()
+    @State private var serverBusy = false
+    @State private var serverError: String?
+    @State private var confirmUpload = false
     #if os(iOS)
     @State private var backupDocument: SQLiteBackupDocument?
     @State private var choosingBackup = false
@@ -90,8 +94,9 @@ struct SettingsView: View {
                     }
                 }
                 .onAppear { investmentGoal = store.monthlyInvestmentGoal }
+                serverCard
                 card("backup.") {
-                    note("o backup é uma cópia completa do arquivo SQLite. importar substitui todos os dados atuais.")
+                    note(store.isUsingServer ? "o backup é uma cópia completa dos dados. importar substitui tudo o que está no servidor, para todos os aparelhos." : "o backup é uma cópia completa do arquivo SQLite. importar substitui todos os dados atuais.")
                     HStack(spacing:8) {
                         Button("exportar",action:exportBackup).brandAction()
                         Button("importar",action:importBackup).brandAction()
@@ -159,6 +164,11 @@ struct SettingsView: View {
         }
         #endif
         .onDisappear { ollamaTask?.cancel() }
+        .onAppear { if let saved = store.serverSettings { server = saved } }
+        .confirmationDialog("substituir os dados do servidor?", isPresented: $confirmUpload, titleVisibility: .visible) {
+            Button("enviar dados deste aparelho", role: .destructive) { uploadLocalData() }.pointerCursor()
+            Button("cancelar", role: .cancel) {}.pointerCursor()
+        } message: { Text("tudo o que está no servidor será trocado pelos dados guardados neste aparelho. o servidor faz um backup antes.") }
         .confirmationDialog("excluir o mês atual?",isPresented:$confirmDeleteMonth,titleVisibility:.visible){Button("excluir mês",role:.destructive){store.deleteCurrentMonth()}.pointerCursor();Button("cancelar",role:.cancel){}.pointerCursor()} message:{Text("esta ação não pode ser desfeita.")}
     }
 
@@ -174,6 +184,61 @@ struct SettingsView: View {
 
     private func note(_ text:String) -> some View {
         Text(text).font(AppFont.sans(15)).foregroundStyle(AppBrand.inkSecondary)
+    }
+
+    @ViewBuilder private var serverCard: some View {
+        card("servidor.") {
+            if store.isUsingServer {
+                note("os dados ficam no servidor e este aparelho mostra uma cópia. sem conexão, dá para consultar, mas não para lançar.")
+                StatusMark(text: serverStatusText, progress: store.serverStatus == .offline ? .open : .done)
+                Text(server.address).font(.system(.caption, design: .monospaced)).foregroundStyle(AppBrand.inkMuted).textSelection(.enabled)
+                HStack(spacing: 8) {
+                    Button("atualizar agora") { Task { await store.refreshFromServer() } }.brandAction()
+                    Button("desconectar") { store.disconnect() }.brandAction()
+                }
+                note("primeira vez? envie os dados que estavam neste aparelho para o servidor.")
+                Button(serverBusy ? "enviando…" : "enviar dados deste aparelho") { confirmUpload = true }
+                    .brandAction().disabled(serverBusy)
+            } else {
+                note("opcional. com um servidor, o iPhone, o Mac e seus agentes veem os mesmos dados. os dados deste aparelho continuam guardados aqui.")
+                TextField("endereço", text: $server.address, prompt: Text("financas.exemplo.com")).serverInput().brandField()
+                SecureField("chave deste aparelho", text: $server.clientKey).brandField()
+                TextField("cloudflare access: client id", text: $server.accessClientID).serverInput().brandField()
+                SecureField("cloudflare access: client secret", text: $server.accessClientSecret).brandField()
+                Button(serverBusy ? "conectando…" : "conectar") { connectServer() }
+                    .brandAction().disabled(serverBusy || !server.isComplete)
+            }
+            if let serverError { Text(serverError).font(AppFont.caption).foregroundStyle(AppBrand.error).lineLimit(4) }
+        }
+    }
+
+    private var serverStatusText: String {
+        switch store.serverStatus {
+        case .syncing: "atualizando…"
+        case .offline: "sem conexão · somente consulta"
+        case .upToDate(let date): "atualizado às \(date.formatted(date: .omitted, time: .shortened))"
+        case nil: ""
+        }
+    }
+
+    private func connectServer() {
+        serverBusy = true
+        serverError = nil
+        Task {
+            defer { serverBusy = false }
+            do { try await store.connect(server) }
+            catch { serverError = error.localizedDescription }
+        }
+    }
+
+    private func uploadLocalData() {
+        serverBusy = true
+        serverError = nil
+        Task {
+            defer { serverBusy = false }
+            do { try await store.uploadLocalData() }
+            catch { serverError = error.localizedDescription }
+        }
     }
 
     private func newRecurring() { editing=RecurringExpense(id:0,description:"",category:"Outros",amount:0,dueDay:nil,paymentMethod:.pix,notes:"",active:true) }
@@ -251,6 +316,14 @@ private extension View {
 }
 
 private extension View {
+    @ViewBuilder func serverInput() -> some View {
+        #if os(iOS)
+        textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+        #else
+        self
+        #endif
+    }
+
     @ViewBuilder func ollamaInput() -> some View {
         #if os(iOS)
         textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)

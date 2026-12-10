@@ -88,9 +88,24 @@ struct NoticeToast: View {
                 .id(notice.id)
                 .onTapGesture { store.notice = nil }
                 .accessibilityAddTraits(.isStaticText)
+            } else if store.serverStatus == .offline {
+                // Stays up while the server can't be reached: what is on screen may be out of date.
+                HStack(spacing: 8) {
+                    Image(systemName: "wifi.slash").font(.system(size: 14))
+                    Text("sem conexão · somente consulta").lineLimit(1)
+                }
+                .font(AppFont.sans(14, .medium))
+                .foregroundStyle(AppBrand.ink)
+                .padding(.horizontal, 18).padding(.vertical, 11)
+                .glass(Capsule())
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .transition(.opacity)
+                .onTapGesture { Task { await store.refreshFromServer() } }
+                .accessibilityHint("toque para tentar de novo")
             }
         }
         .animation(.spring(duration: 0.4, bounce: 0.2), value: store.notice)
+        .animation(.easeInOut(duration: 0.25), value: store.serverStatus)
     }
 
     // On the iPhone the tab bar owns the bottom; on the Mac the toolbar owns the top.

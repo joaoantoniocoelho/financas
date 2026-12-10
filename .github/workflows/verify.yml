@@ -1,0 +1,62 @@
+name: verify
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: rules and server (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    env:
+      TZ: America/Sao_Paulo
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install SQLite headers
+        run: apt-get update && apt-get install -y --no-install-recommends libsqlite3-dev
+      - name: Test the money rules
+        run: swift test
+      - name: Test the server
+        working-directory: Server
+        run: swift test
+
+  macos:
+    name: app (macOS and iOS)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test the rules and the app
+        run: swift test
+      - name: Test the server
+        working-directory: Server
+        run: swift test
+      - name: Build the iOS app
+        run: >
+          xcodebuild build -project iOS/Financas.xcodeproj -scheme Financas
+          -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet
+
+  # Branch protection requires a check named exactly "verify". The jobs above report under
+  # their own names, so this one stands for all of them.
+  verify:
+    name: verify
+    if: always()
+    needs: [linux, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = "success" ] || exit 1
+          done

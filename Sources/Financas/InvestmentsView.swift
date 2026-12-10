@@ -376,8 +376,10 @@ struct InvestmentFundEditor:View {
     }
     private var canSave:Bool { !item.name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && item.currentBalance >= 0 }
     private func save() {
-        do { try store.save(item); dismiss() }
-        catch { self.error = error.localizedDescription }
+        Task {
+            do { try await store.save(item); dismiss() }
+            catch { self.error = error.localizedDescription }
+        }
     }
 }
 

@@ -48,6 +48,12 @@
 			path = ../Sources/Financas;
 			sourceTree = "<group>";
 		};
+		A10000000000000000000008 /* FinancasCore */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			name = FinancasCore;
+			path = ../Sources/FinancasCore;
+			sourceTree = "<group>";
+		};
 		A10000000000000000000006 /* Resources */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Resources;
@@ -82,6 +88,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000005 /* Financas */,
+				A10000000000000000000008 /* FinancasCore */,
 				A10000000000000000000006 /* Resources */,
 				A10000000000000000000007 /* Info.plist */,
 				B10000000000000000000003 /* Widget */,
@@ -118,6 +125,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				A10000000000000000000005 /* Financas */,
+				A10000000000000000000008 /* FinancasCore */,
 				A10000000000000000000006 /* Resources */,
 			);
 			name = Financas;
