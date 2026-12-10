@@ -4,6 +4,7 @@ import Foundation
 /// sends it to the server, which applies the same command: the rules run in one place.
 public enum Command: Sendable {
     case createNextMonth
+    case createMonth(year: Int, month: Int)
     case updateMonth(BudgetMonth)
     case deleteMonth(id: Int64)
     case saveIncome(Income)
@@ -28,6 +29,7 @@ public enum Command: Sendable {
     public var name: String {
         switch self {
         case .createNextMonth: "createNextMonth"
+        case .createMonth: "createMonth"
         case .updateMonth: "updateMonth"
         case .deleteMonth: "deleteMonth"
         case .saveIncome: "saveIncome"
@@ -91,6 +93,14 @@ extension Database {
         switch command {
         case .createNextMonth:
             let id = try createNextMonth()
+            return CommandResult(ids: [id], month: try month(id: id))
+        case .createMonth(let year, let number):
+            guard (2000...2100).contains(year), (1...12).contains(number) else {
+                throw DatabaseError.message("Esse mês não é válido. Confira o ano e o mês.")
+            }
+            let exists = try months().contains { $0.year == year && $0.month == number }
+            guard !exists else { throw DatabaseError.message("Esse mês já existe.") }
+            let id = try createMonth(year: year, month: number)
             return CommandResult(ids: [id], month: try month(id: id))
         case .updateMonth(let month):
             try requireAmount(month.initialBalance, allowNegative: true)
@@ -200,6 +210,8 @@ extension Command: Codable {
         var id: Int64?
         var monthID: Int64?
         var amount: Double?
+        var year: Int?
+        var monthNumber: Int?
         var month: BudgetMonth?
         var income: Income?
         var expense: Expense?
@@ -221,6 +233,7 @@ extension Command: Codable {
         }
         switch wire.type {
         case "createNextMonth": self = .createNextMonth
+        case "createMonth": self = .createMonth(year: try need(wire.year, "year"), month: try need(wire.monthNumber, "monthNumber"))
         case "updateMonth": self = .updateMonth(try need(wire.month, "month"))
         case "deleteMonth": self = .deleteMonth(id: try need(wire.id, "id"))
         case "saveIncome": self = .saveIncome(try need(wire.income, "income"))
@@ -249,6 +262,7 @@ extension Command: Codable {
         var wire = Wire(type: name)
         switch self {
         case .createNextMonth: break
+        case .createMonth(let year, let number): wire.year = year; wire.monthNumber = number
         case .updateMonth(let month): wire.month = month
         case .saveIncome(let income): wire.income = income
         case .saveExpense(let expense): wire.expense = expense
