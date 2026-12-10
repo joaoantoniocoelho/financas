@@ -14,10 +14,6 @@ struct SettingsView: View {
     @State private var importDone=false
     @State private var investmentGoal:Double?
     @AppStorage(Concierge.nameKey) private var userName = ""
-    @AppStorage("ollamaBaseURL") private var ollamaBaseURL = "http://192.168.0.250:11434"
-    @AppStorage("ollamaModel") private var ollamaModel = "qwen3.5:9b"
-    @State private var ollamaState: OllamaState = .idle
-    @State private var ollamaTask: Task<Void, Never>?
     @State private var server = ServerSettings()
     @State private var serverBusy = false
     @State private var serverError: String?
@@ -27,17 +23,6 @@ struct SettingsView: View {
     @State private var choosingBackup = false
     @State private var confirmImport = false
     #endif
-
-    private enum OllamaState {
-        case idle, testing
-        case success(OllamaConnectionResult)
-        case failure(String)
-
-        var isTesting: Bool {
-            if case .testing = self { return true }
-            return false
-        }
-    }
 
     private struct RecurringGroup: Identifiable {
         let category: String
@@ -110,30 +95,6 @@ struct SettingsView: View {
                     note("no iPhone, o banco fica dentro do app. ele é mantido ao reinstalar pelo Xcode, mas é apagado se você remover o app. exporte backups com frequência.")
                     #endif
                 }
-                if Features.assistant {
-                    card("conexão com IA.") {
-                        note("teste o servidor Ollama e o modelo configurado.")
-                        TextField("URL do Ollama", text: $ollamaBaseURL).ollamaInput().brandField()
-                        TextField("modelo", text: $ollamaModel).ollamaInput().brandField()
-                        HStack(spacing: 12) {
-                            Button(ollamaState.isTesting ? "testando…" : "testar conexão") { testOllama() }
-                                .brandAction()
-                                .disabled(ollamaState.isTesting || ollamaBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || ollamaModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                            switch ollamaState {
-                            case .idle: EmptyView()
-                            case .testing: ProgressView().controlSize(.small)
-                            case .success(let result):
-                                StatusMark(text:"conectado · \(result.latency.formatted(.number.precision(.fractionLength(1)))) s",progress:.done)
-                            case .failure(let message):
-                                Text(message).font(AppFont.caption).foregroundStyle(AppBrand.error).lineLimit(3)
-                            }
-                        }
-                        if case .success(let result) = ollamaState {
-                            Text("modelo respondeu: \"\(result.response)\". modelos no servidor: \(result.availableModels.joined(separator: ", "))")
-                                .font(AppFont.caption).foregroundStyle(AppBrand.inkMuted)
-                        }
-                    }
-                }
                 if store.selectedMonth != nil {
                     card("zona de risco.") {
                         note("excluir o mês atual e todos os seus lançamentos.")
@@ -163,7 +124,6 @@ struct SettingsView: View {
             }
         }
         #endif
-        .onDisappear { ollamaTask?.cancel() }
         .onAppear { if let saved = store.serverSettings { server = saved } }
         .confirmationDialog("substituir os dados do servidor?", isPresented: $confirmUpload, titleVisibility: .visible) {
             Button("enviar dados deste aparelho", role: .destructive) { uploadLocalData() }.pointerCursor()
@@ -276,23 +236,6 @@ struct SettingsView: View {
     }
     private func importBackup() { confirmImport = true }
     #endif
-
-    private func testOllama() {
-        ollamaTask?.cancel()
-        ollamaState = .testing
-        let baseURL = ollamaBaseURL
-        let model = ollamaModel
-        ollamaTask = Task {
-            do {
-                let result = try await OllamaClient().test(baseURL: baseURL, model: model)
-                guard !Task.isCancelled else { return }
-                ollamaState = .success(result)
-            } catch {
-                guard !Task.isCancelled else { return }
-                ollamaState = .failure(error.localizedDescription)
-            }
-        }
-    }
 }
 
 struct RecurringEditor:View {
@@ -334,14 +277,6 @@ private extension View {
 
 private extension View {
     @ViewBuilder func serverInput() -> some View {
-        #if os(iOS)
-        textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-        #else
-        self
-        #endif
-    }
-
-    @ViewBuilder func ollamaInput() -> some View {
         #if os(iOS)
         textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
         #else

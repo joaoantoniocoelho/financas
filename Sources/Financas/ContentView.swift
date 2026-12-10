@@ -22,7 +22,7 @@ struct ContentView: View {
     @EnvironmentObject private var store: AppStore
     @AppStorage("hideAmounts") private var hideAmounts = false
     @State private var section: AppSection? = .summary
-    @State private var showingAssistant = false
+    @State private var showingChat = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -30,7 +30,12 @@ struct ContentView: View {
         .modifier(ServerRefresh())
         .onChange(of: scenePhase) { _, phase in
             // Another device or an agent may have recorded something while the app was away.
-            if phase == .active { Task { await store.refreshFromServer() } }
+            if phase == .active {
+                Task {
+                    await store.refreshFromServer()
+                    await store.refreshChatAvailability()
+                }
+            }
         }
         .overlay(alignment: NoticeToast.alignment) { NoticeToast() }
         .environment(\.hideAmounts, hideAmounts)
@@ -77,23 +82,24 @@ struct ContentView: View {
             }
             .id(section)
             .overlay(alignment: .bottomTrailing) {
-                if !Features.assistant {
+                // The chat goes through the server's agent: without both there is nothing to open.
+                if !store.chatAvailable {
                     EmptyView()
-                } else if showingAssistant, let month = store.selectedMonth {
-                    AIExpenseView(isPresented: $showingAssistant, month: month)
+                } else if showingChat, let chat = store.makeChat() {
+                    ChatView(isPresented: $showingChat, model: chat)
                         .padding(.trailing, 22).padding(.bottom, 22)
                 } else {
-                    Button { showingAssistant = true } label: {
-                        Ichiro(pose: .idle)
-                            .frame(width: 44, height: 44)
+                    Button { showingChat = true } label: {
+                        BotFigure()
+                            .frame(width: 36, height: 36)
                             .frame(width: 60, height: 60)
                             .background(AppBrand.tile, in: Circle())
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain).pointerCursor()
                     .shadow(color: .black.opacity(0.12), radius: 16, y: 12)
-                    .help("abrir o ichiro")
-                    .accessibilityLabel("abrir o ichiro")
+                    .help("conversar com o tostão")
+                    .accessibilityLabel("conversar com o tostão")
                     .padding(.trailing, 22).padding(.bottom, 22)
                 }
             }
@@ -150,7 +156,7 @@ enum MobileTab: String, CaseIterable, Identifiable {
 
 /// Quick actions offered by the add button and the home screen widget.
 private enum QuickAction: String, Identifiable {
-    case outflow, income, assistant, recurring, investment
+    case outflow, income, chat, recurring, investment
     var id: Self { self }
 }
 
@@ -211,16 +217,22 @@ private struct MobileRootView: View {
             action = pendingAction
             pendingAction = nil
         }) {
-            QuickActionsSheet { choice in
+            QuickActionsSheet(showsChat: store.chatAvailable) { choice in
                 pendingAction = choice
                 showingActions = false
             }
         }
         .sheet(item: $action) { choice in
-            if let month = store.selectedMonth {
-                actionSheet(choice, month: month)
-                    .environment(\.compactLayout, sizeClass == .compact)
+            Group {
+                // The chat is about every month; the forms record into the one on screen.
+                if choice == .chat, let chat = store.makeChat() {
+                    ChatView(isPresented: Binding(get: { action != nil }, set: { if !$0 { action = nil } }), model: chat)
+                        .editorChrome()
+                } else if let month = store.selectedMonth {
+                    actionSheet(choice, month: month)
+                }
             }
+            .environment(\.compactLayout, sizeClass == .compact)
         }
     }
 
@@ -233,7 +245,7 @@ private struct MobileRootView: View {
             withAnimation(.snappy) { tab = .summary }
             return
         }
-        guard let choice = QuickAction(rawValue: pending), choice != .assistant || Features.assistant else { return }
+        guard let choice = QuickAction(rawValue: pending), choice != .chat || store.chatAvailable else { return }
         showingActions = false
         action = choice
     }
@@ -261,8 +273,8 @@ private struct MobileRootView: View {
             } else {
                 InvestmentFundEditor(item: InvestmentFund(id: 0, name: "", openingBalance: 0, currentBalance: 0, isEmergencyReserve: false))
             }
-        case .assistant:
-            AIExpenseView(isPresented: Binding(get: { action != nil }, set: { if !$0 { action = nil } }), month: month)
+        case .chat:
+            EmptyView()
         }
     }
 }
@@ -362,6 +374,7 @@ private struct MobileTabBar: View {
 
 /// The add button's menu: the two everyday entries up front, the rest below.
 private struct QuickActionsSheet: View {
+    let showsChat: Bool
     let choose: (QuickAction) -> Void
 
     var body: some View {
@@ -372,10 +385,10 @@ private struct QuickActionsSheet: View {
                 tile("entrada", "arrow.down", .income).entrance(1)
             }
             VStack(spacing: 0) {
-                if Features.assistant {
-                    row(.assistant) {
-                        Ichiro(pose: .idle).frame(width: 36, height: 36)
-                        Text("registrar com o ichiro")
+                if showsChat {
+                    row(.chat) {
+                        BotFigure().frame(width: 30, height: 30)
+                        Text("conversar com o tostão")
                     }
                     Rectangle().fill(AppBrand.line).frame(height: 0.5)
                 }
@@ -390,7 +403,7 @@ private struct QuickActionsSheet: View {
         }
         .padding(.horizontal, 16)
         .editorChrome()
-        .presentationDetents([.height(Features.assistant ? 400 : 340)])
+        .presentationDetents([.height(showsChat ? 400 : 340)])
     }
 
     private func tile(_ title: String, _ icon: String, _ action: QuickAction) -> some View {
@@ -488,7 +501,7 @@ struct EmptyMonthView: View {
     @EnvironmentObject private var store: AppStore
     var body: some View {
         VStack(spacing: 10) {
-            Ichiro(pose: .sleeping).frame(width: 136, height: 136).padding(.bottom, 8)
+            BotFigure().frame(width: 112, height: 112).padding(.bottom, 8)
             Text.titled("vamos começar", mark: "?").font(AppFont.serif(36, relativeTo: .largeTitle)).foregroundStyle(AppBrand.ink)
             Text("crie o primeiro mês e eu organizo o resto.").font(AppFont.body).foregroundStyle(AppBrand.inkSecondary).multilineTextAlignment(.center)
             Button("criar primeiro mês") { store.createNextMonth() }.brandAction(.primary).padding(.top, 10)

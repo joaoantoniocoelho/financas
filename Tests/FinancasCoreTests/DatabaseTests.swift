@@ -313,6 +313,20 @@ final class DatabaseTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(database.expenses(monthID: monthID).first).status, .paid)
     }
 
+    func testBatchUsesExistingBalanceRulesAndRollsBackOnFailure() throws {
+        let database = try makeDatabase()
+        let id = try database.createMonth(year: 2026, month: 9, initialBalance: 1000)
+        func expense(_ method: PaymentMethod, amount: Double, monthID: Int64, included: Bool = false) -> Expense {
+            Expense(id: 0, monthID: monthID, recurringID: nil, date: date(2026, 9, 6), description: "Teste", category: "Outros", amount: amount, paymentMethod: method, status: .pending, competenceYear: nil, competenceMonth: nil, notes: "", isRecurring: false, includedInInitialBalance: included)
+        }
+        try database.saveExpenseBatch([expense(.pix, amount: 42.90, monthID: id), expense(.card, amount: 89, monthID: id), expense(.cash, amount: 10, monthID: id, included: true)])
+        XCTAssertEqual(try XCTUnwrap(database.months().first).currentBalance, 957.10, accuracy: 0.001)
+        XCTAssertEqual(try database.expenses(monthID: id).filter { $0.status == .invoice }.count, 1)
+        XCTAssertThrowsError(try database.saveExpenseBatch([expense(.pix, amount: 50, monthID: id), expense(.pix, amount: 1, monthID: -999)]))
+        XCTAssertEqual(try database.expenses(monthID: id).count, 3)
+        XCTAssertEqual(try XCTUnwrap(database.months().first).currentBalance, 957.10, accuracy: 0.001)
+    }
+
     private func makeDatabase(today: Date = DatabaseTests.testToday) throws -> Database {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         return try Database(url: directory.appendingPathComponent("test.sqlite"), today: today)

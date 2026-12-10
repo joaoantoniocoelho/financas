@@ -121,6 +121,84 @@ final class ServerModeTests: XCTestCase {
         XCTAssertEqual(store.selectedMonth?.currentBalance ?? 0, 70, accuracy: 0.001)
     }
 
+    // MARK: Chat
+
+    func testTheChatShowsOnlyWhenTheServerHasAnAgentToTalkTo() async throws {
+        let store = try makeStore()
+        XCTAssertFalse(store.chatAvailable)
+        XCTAssertNil(store.makeChat())
+
+        // A server from before the chat has no such route.
+        FakeServer.chatEnabled = nil
+        try await store.connect(settings, session: session)
+        XCTAssertFalse(store.chatAvailable)
+
+        FakeServer.chatEnabled = false
+        await store.refreshChatAvailability()
+        XCTAssertFalse(store.chatAvailable)
+
+        FakeServer.chatEnabled = true
+        await store.refreshChatAvailability()
+        XCTAssertTrue(store.chatAvailable)
+        XCTAssertNotNil(store.makeChat())
+        XCTAssertEqual(FakeServer.query(for: "/v1/chat/messages"), "limit=1")
+
+        // Losing the connection does not take the chat away.
+        FakeServer.isDown = true
+        await store.refreshChatAvailability()
+        XCTAssertTrue(store.chatAvailable)
+
+        store.disconnect()
+        XCTAssertFalse(store.chatAvailable)
+    }
+
+    func testAChatMessageIsRecordedOnceEvenWhenTheAnswerIsLost() async throws {
+        let client = try RemoteClient(settings: settings, session: session)
+        FakeServer.chatEnabled = true
+        FakeServer.answersToLose = 1
+
+        let message = try await client.sendChatMessage("gastei 40 no mercado no pix", idempotencyKey: "key-1")
+
+        XCTAssertEqual(message.text, "gastei 40 no mercado no pix")
+        XCTAssertEqual(message.author, .user)
+        XCTAssertEqual(message.status, "enviada")
+        XCTAssertEqual(FakeServer.chat.count, 1)
+        XCTAssertEqual(FakeServer.chatPosts, 2)
+        XCTAssertEqual(FakeServer.headers(for: "/v1/chat/messages")[APIHeader.idempotencyKey], "key-1")
+        XCTAssertEqual(FakeServer.headers(for: "/v1/chat/messages")["Authorization"], "Bearer device-key")
+    }
+
+    func testChatMessagesComeOldestFirstAndCanStartAfterOne() async throws {
+        let client = try RemoteClient(settings: settings, session: session)
+        FakeServer.chatEnabled = true
+        for text in ["um", "dois", "três"] { _ = try await client.sendChatMessage(text) }
+
+        let all = try await client.chatMessages()
+        XCTAssertTrue(all.enabled)
+        XCTAssertEqual(all.messages.map(\.text), ["um", "dois", "três"])
+        XCTAssertNil(FakeServer.query(for: "/v1/chat/messages"))
+
+        let later = try await client.chatMessages(after: all.messages[0].id)
+        XCTAssertEqual(later.messages.map(\.text), ["dois", "três"])
+        XCTAssertEqual(FakeServer.query(for: "/v1/chat/messages"), "after=\(all.messages[0].id)")
+    }
+
+    func testARefusedChatMessageSaysWhyInTheServersWords() async throws {
+        let client = try RemoteClient(settings: settings, session: session)
+        FakeServer.chatEnabled = false
+
+        do {
+            _ = try await client.sendChatMessage("oi")
+            XCTFail("sent a message to a server without a chat")
+        } catch { XCTAssertEqual(error as? RemoteError, .rejected("O chat não está configurado neste servidor.")) }
+
+        FakeServer.isDown = true
+        do {
+            _ = try await client.sendChatMessage("oi")
+            XCTFail("sent a message without a connection")
+        } catch { XCTAssertEqual(error as? RemoteError, .offline) }
+    }
+
     func testPastedSettingsFillEveryFieldAndRejectAnythingElse() {
         let text = #" {"address":"financas.example.com","clientKey":"k","accessClientID":"id","accessClientSecret":"s"} "#
         XCTAssertEqual(ServerSettings.pasted(text), ServerSettings(address: "financas.example.com", clientKey: "k", accessClientID: "id", accessClientSecret: "s"))
@@ -174,10 +252,20 @@ private final class FakeServer: URLProtocol {
     nonisolated(unsafe) private static var headersByPath: [String: [String: String]] = [:]
     static func headers(for path: String) -> [String: String] { headersByPath[path] ?? [:] }
     nonisolated(unsafe) static var lastStatus = 0
+    nonisolated(unsafe) private static var queryByPath: [String: String] = [:]
+    static func query(for path: String) -> String? { queryByPath[path] }
+    /// Nil stands for a server from before the chat: the route does not exist.
+    nonisolated(unsafe) static var chatEnabled: Bool?
+    nonisolated(unsafe) static var chat: [[String: Any]] = []
+    nonisolated(unsafe) static var chatPosts = 0
+    nonisolated(unsafe) private static var chatKeys: [String: Int] = [:]
+    /// How many requests are handled and then cut off before their answer leaves.
+    nonisolated(unsafe) static var answersToLose = 0
 
     static func reset(database: Database, directory: URL) {
         self.database = database; self.directory = directory
         isDown = false; servesLoginPage = false; headersByPath = [:]; lastStatus = 0
+        queryByPath = [:]; chatEnabled = nil; chat = []; chatPosts = 0; chatKeys = [:]; answersToLose = 0
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -187,9 +275,15 @@ private final class FakeServer: URLProtocol {
     override func startLoading() {
         if Self.isDown { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return }
         Self.headersByPath[request.url!.path] = request.allHTTPHeaderFields ?? [:]
+        Self.queryByPath[request.url!.path] = request.url!.query
         let (status, body): (Int, Data)
         do { (status, body) = Self.servesLoginPage ? (200, Data("<html>login</html>".utf8)) : try answer() }
         catch { (status, body) = (422, try! FinancasJSON.encoder().encode(APIErrorEnvelope(code: "rejected", message: error.localizedDescription))) }
+        if Self.answersToLose > 0 {
+            Self.answersToLose -= 1
+            client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+            return
+        }
         Self.lastStatus = status
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: body)
@@ -214,9 +308,36 @@ private final class FakeServer: URLProtocol {
             try database.replaceDatabase(with: upload)
             try database.setDataVersion(max(version, try database.dataVersion()) + 1)
             return (200, try FinancasJSON.encoder().encode(VersionInfo(version: try database.dataVersion())))
+        case "/v1/chat/messages":
+            guard let enabled = Self.chatEnabled else { return (404, try FinancasJSON.encoder().encode(APIErrorEnvelope(code: "not_found", message: "Pedido inválido."))) }
+            return request.httpMethod == "POST" ? try postChat(enabled: enabled) : try listChat(enabled: enabled)
         default:
             return (404, Data())
         }
+    }
+
+    private func listChat(enabled: Bool) throws -> (Int, Data) {
+        let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let after = query.first { $0.name == "after" }?.value.flatMap(Int.init) ?? 0
+        let messages = Self.chat.filter { ($0["id"] as? Int ?? 0) > after }
+        return (200, try JSONSerialization.data(withJSONObject: ["enabled": enabled, "messages": messages]))
+    }
+
+    private func postChat(enabled: Bool) throws -> (Int, Data) {
+        Self.chatPosts += 1
+        guard enabled else {
+            return (503, try FinancasJSON.encoder().encode(APIErrorEnvelope(code: "chat_unavailable", message: "O chat não está configurado neste servidor.")))
+        }
+        let key = request.value(forHTTPHeaderField: APIHeader.idempotencyKey) ?? ""
+        if let index = Self.chatKeys[key] { return (200, try JSONSerialization.data(withJSONObject: Self.chat[index])) }
+        let text = (try JSONSerialization.jsonObject(with: body()) as? [String: Any])?["text"] as? String ?? ""
+        let message: [String: Any] = [
+            "id": Self.chat.count + 1, "author": "user", "client": "iphone", "text": text, "createdAt": "2026-12-10T14:03:22Z",
+            "replyTo": NSNull(), "answered": false, "notice": "pending"
+        ]
+        Self.chatKeys[key] = Self.chat.count
+        Self.chat.append(message)
+        return (200, try JSONSerialization.data(withJSONObject: message))
     }
 
     private func body() -> Data {

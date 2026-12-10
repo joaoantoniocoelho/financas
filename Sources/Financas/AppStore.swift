@@ -16,6 +16,8 @@ final class AppStore: ObservableObject {
     @Published var notice: Notice?
     /// How the copy of the server's data is doing. Nil while the app uses its own local database.
     @Published private(set) var serverStatus: ServerStatus?
+    /// True when the server in use has an agent to talk to.
+    @Published private(set) var chatAvailable = false
 
     private(set) var database: Database
     private var remote: RemoteClient?
@@ -41,7 +43,10 @@ final class AppStore: ObservableObject {
             self.init(database: copy, settingsStore: settingsStore)
             remote = client
             serverStatus = .syncing
-            Task { await refreshFromServer() }
+            Task {
+                await refreshFromServer()
+                await refreshChatAvailability()
+            }
             return
         }
         do { try self.init(database: Database(), settingsStore: settingsStore) }
@@ -153,7 +158,7 @@ final class AppStore: ObservableObject {
             } else { announce("alterações salvas.") }
         }
     }
-    /// Throws so the assistant can say nothing was saved and offer to try again.
+    /// Throws so the caller can say nothing was saved.
     func saveExpenseBatch(_ values: [Expense]) async throws {
         try await submit(.saveExpenseBatch(values))
     }
@@ -263,6 +268,7 @@ final class AppStore: ObservableObject {
         remote = client
         serverStatus = .upToDate(.now)
         try reload(selectLatest: true)
+        await refreshChatAvailability()
     }
 
     /// Goes back to the local database, which was left untouched while the server was in use.
@@ -272,6 +278,7 @@ final class AppStore: ObservableObject {
             settingsStore.clear()
             remote = nil
             serverStatus = nil
+            chatAvailable = false
             database = local
             try? FileManager.default.removeItem(at: cacheURL)
             try reload(selectLatest: true)
@@ -291,6 +298,24 @@ final class AppStore: ObservableObject {
         } catch {
             serverStatus = .offline
         }
+    }
+
+    /// Asks the server whether it has an agent to talk to. Apart from the data, which is refreshed far more often.
+    func refreshChatAvailability() async {
+        guard let remote else { return }
+        // No answer (offline, or a server from before the chat) leaves things as they were.
+        guard let page = try? await remote.chatMessages(limit: 1) else { return }
+        chatAvailable = page.enabled
+    }
+
+    /// A conversation with the agent through the server in use.
+    func makeChat() -> ChatModel? {
+        guard let remote else { return nil }
+        return ChatModel(
+            fetch: { try await remote.chatMessages(after: $0) },
+            post: { try await remote.sendChatMessage($0, idempotencyKey: $1) },
+            onAgentReply: { [weak self] in await self?.refreshFromServer() }
+        )
     }
 
     /// Replaces everything on the server with the data this device held before it connected.

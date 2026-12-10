@@ -25,10 +25,11 @@ struct APIFailure: Error {
 }
 
 private let commandBodyLimit = 1 << 20
+private let chatBodyLimit = 64 << 10
 private let importBodyLimit = 64 << 20
 private let idempotencyKeyHeader = HTTPField.Name(APIHeader.idempotencyKey)!
 
-func buildRouter(service: FinanceService, clients: ClientRegistry) -> Router<AppContext> {
+func buildRouter(service: FinanceService, chat: ChatService, clients: ClientRegistry) -> Router<AppContext> {
     let router = Router(context: AppContext.self)
     router.add(middleware: FailureMiddleware())
 
@@ -90,12 +91,49 @@ func buildRouter(service: FinanceService, clients: ClientRegistry) -> Router<App
         return try json(VersionInfo(version: version))
     }
 
+    api.get("chat/messages") { request, _ in
+        let parameters = request.uri.queryParameters
+        let after = parameters["after"].map(String.init), pending = parameters["pending"].map(String.init), limit = parameters["limit"].map(String.init)
+        guard after == nil || after.flatMap(Int64.init) != nil else { throw APIFailure.invalid("O parâmetro after deve ser o id de uma mensagem.") }
+        guard pending == nil || pending.flatMap(Bool.init) != nil else { throw APIFailure.invalid("O parâmetro pending deve ser true ou false.") }
+        guard limit == nil || limit.flatMap(Int.init).map({ (1...200).contains($0) }) == true else { throw APIFailure.invalid("O parâmetro limit deve ficar entre 1 e 200.") }
+        let messages = try await chat.messages(after: after.flatMap(Int64.init), pendingOnly: pending.flatMap(Bool.init) ?? false, limit: limit.flatMap(Int.init) ?? 50)
+        return try json(ChatPage(enabled: await chat.isEnabled, messages: messages))
+    }
+
+    api.post("chat/messages") { request, context in
+        let client = try context.requireClient()
+        let body = try await request.body.collect(upTo: chatBodyLimit)
+        let draft: ChatDraft
+        do { draft = try JSONDecoder().decode(ChatDraft.self, from: Data(body.readableBytesView)) }
+        catch { throw APIFailure.invalid(describe(error)) }
+        guard let key = request.headers[idempotencyKeyHeader], !key.isEmpty, key.utf8.count <= 200 else {
+            throw APIFailure.invalid("Idempotency-Key é obrigatório e deve ter entre 1 e 200 caracteres.")
+        }
+        let message = try await chat.post(text: draft.text, replyTo: draft.replyTo, from: client, idempotencyKey: key)
+        // The id and who sent it. Never the text: it has amounts in it.
+        context.logger.info("chat message stored", metadata: ["client": "\(client.name)", "id": "\(message.id)"])
+        return try json(message)
+    }
+
     return router
 }
 
-public func buildApplication(configuration: Configuration, service: FinanceService) -> some ApplicationProtocol {
+/// What a client may say about a new message. Anything else in the body, such as an author, is ignored.
+private struct ChatDraft: Decodable {
+    let text: String
+    let replyTo: Int64?
+}
+
+struct ChatPage: Codable {
+    /// Whether the agent can be told about a message.
+    let enabled: Bool
+    let messages: [ChatMessage]
+}
+
+public func buildApplication(configuration: Configuration, service: FinanceService, chat: ChatService) -> some ApplicationProtocol {
     Application(
-        router: buildRouter(service: service, clients: configuration.clients),
+        router: buildRouter(service: service, chat: chat, clients: configuration.clients),
         configuration: .init(address: .hostname(configuration.host, port: configuration.port))
     )
 }
@@ -136,6 +174,8 @@ private struct FailureMiddleware: RouterMiddleware {
             return try failureResponse(APIFailure(status: .unprocessableContent, code: "rejected", message: error.localizedDescription))
         } catch ServiceError.keyReused {
             return try failureResponse(APIFailure(status: .conflict, code: "key_reused", message: "Essa Idempotency-Key já foi usada com outro pedido."))
+        } catch let error as ChatError {
+            return try failureResponse(error.failure)
         } catch ServiceError.notADatabase {
             return try failureResponse(.invalid("Esse arquivo não parece ser um backup do Finanças."))
         } catch let error as HTTPError {
@@ -151,6 +191,18 @@ private struct FailureMiddleware: RouterMiddleware {
         var response = try json(APIErrorEnvelope(code: failure.code, message: failure.message))
         response.status = failure.status
         return response
+    }
+}
+
+private extension ChatError {
+    var failure: APIFailure {
+        switch self {
+        case .invalid(let message): .invalid(message)
+        case .rejected(let message): APIFailure(status: .unprocessableContent, code: "rejected", message: message)
+        case .rateLimited: APIFailure(status: .tooManyRequests, code: "rate_limited", message: "Muitas mensagens em pouco tempo. Espere um minuto e tente de novo.")
+        case .unavailable: APIFailure(status: .serviceUnavailable, code: "chat_unavailable", message: "O chat não está configurado neste servidor.")
+        case .keyReused: APIFailure(status: .conflict, code: "key_reused", message: "Essa Idempotency-Key já foi usada com outra mensagem.")
+        }
     }
 }
 

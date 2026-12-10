@@ -25,13 +25,21 @@ guard arguments.isEmpty else { fail("uso: financas-server [keygen <nome> <admin|
 do {
     let configuration = try Configuration(environment: ProcessInfo.processInfo.environment)
     let service = try FinanceService(databaseURL: configuration.databaseURL, backupDirectory: configuration.backupDirectory, backupsToKeep: configuration.backupsToKeep)
-    let application = buildApplication(configuration: configuration, service: service)
+    // Hummingbird's own logger only exists once the application does, and the chat is built before it.
+    let chat = try ChatService(databaseURL: configuration.chatDatabaseURL, webhook: configuration.chatWebhook, log: { line in
+        FileHandle.standardError.write(Data((line + "\n").utf8))
+    })
+    let application = buildApplication(configuration: configuration, service: service, chat: chat)
     let logger = application.logger
+    await chat.resumePendingNotices()
     // Starting always backs up first, so every update of the server begins with a fresh copy.
     let backups = Task {
         await service.runBackups(every: configuration.backupInterval) { logger.error("backup failed", metadata: ["error": "\($0)"]) }
     }
-    defer { backups.cancel() }
+    let chatBackups = Task {
+        await chat.runBackups(to: configuration.backupDirectory, keeping: configuration.backupsToKeep, every: configuration.backupInterval)
+    }
+    defer { backups.cancel(); chatBackups.cancel() }
     try await application.runService()
 } catch let error as ConfigurationError {
     fail(error.description)

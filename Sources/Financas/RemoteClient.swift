@@ -71,6 +71,27 @@ struct RemoteClient {
         return try decode(CommandResult.self, from: data)
     }
 
+    /// The conversation with the agent: the latest messages, or only those after a message.
+    func chatMessages(after: Int64? = nil, limit: Int? = nil) async throws -> ChatPage {
+        var request = request("v1/chat/messages")
+        let query = [after.map { URLQueryItem(name: "after", value: String($0)) }, limit.map { URLQueryItem(name: "limit", value: String($0)) }].compactMap { $0 }
+        if !query.isEmpty { request.url?.append(queryItems: query) }
+        let (data, _) = try await perform(request)
+        return try decode(ChatPage.self, from: data)
+    }
+
+    /// Sends one message to the agent. As with a command, the key makes asking again safe.
+    func sendChatMessage(_ text: String, idempotencyKey: String = UUID().uuidString) async throws -> ChatMessage {
+        var request = request("v1/chat/messages", method: "POST")
+        request.httpBody = try JSONEncoder().encode(["text": text])
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(idempotencyKey, forHTTPHeaderField: APIHeader.idempotencyKey)
+        let data: Data
+        do { (data, _) = try await perform(request) }
+        catch RemoteError.offline { (data, _) = try await perform(request) }
+        return try decode(ChatMessage.self, from: data)
+    }
+
     /// Replaces everything on the server with this database file. The server backs up first.
     @discardableResult func importDatabase(_ file: Data) async throws -> Int64 {
         guard SnapshotFormat.looksLikeDatabase(file) else { throw RemoteError.rejected("Esse arquivo não parece ser um backup do Finanças.") }
@@ -109,7 +130,8 @@ struct RemoteClient {
                 throw http.statusCode == 403 ? RemoteError.accessBlocked : RemoteError.server(http.statusCode)
             }
             if http.statusCode == 403 { throw RemoteError.forbidden(envelope.error.message) }
-            if http.statusCode >= 500 { throw RemoteError.server(http.statusCode) }
+            // An internal error has nothing to tell the person; any other refusal comes with its reason.
+            if http.statusCode >= 500, envelope.error.code == "internal" { throw RemoteError.server(http.statusCode) }
             throw RemoteError.rejected(envelope.error.message)
         }
     }
