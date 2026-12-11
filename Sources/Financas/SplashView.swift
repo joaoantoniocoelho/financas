@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The launch: the bot says hello and the name settles in, its dot arriving last.
+/// The launch: Tostão says hello and the name settles in, its dot arriving last.
 struct SplashView: View {
     /// How long the animation takes to finish; the launch screen waits a little longer before leaving.
     static let duration: TimeInterval = 1.2
@@ -21,7 +21,7 @@ struct SplashView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Spacer()
-            BotFigure()
+            Tostao()
                 .frame(width: 104, height: 104)
                 .padding(.bottom, 20)
                 .opacity(visible ? 1 : 0)
@@ -30,7 +30,7 @@ struct SplashView: View {
                 .font(AppFont.eyebrow)
                 .foregroundStyle(AppBrand.inkMuted)
                 .opacity(visible ? 1 : 0)
-            Text("finanças\(Text(".").foregroundColor(dotVisible ? AppBrand.accentInk : .clear))")
+            Text("tostão\(Text(".").foregroundColor(dotVisible ? AppBrand.accentInk : .clear))")
                 .font(AppFont.serif(64, relativeTo: .largeTitle))
                 .tracking(-1)
                 .foregroundStyle(AppBrand.ink)
@@ -51,7 +51,7 @@ struct SplashView: View {
         .padding(.bottom, 56)
         .background { BrandBackground() }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Finanças")
+        .accessibilityLabel("Tostão")
         .onAppear {
             withAnimation(.spring(response: 0.7, dampingFraction: 0.9)) { shown = true }
             withAnimation(.easeOut(duration: 0.3).delay(0.7)) { dotShown = true }

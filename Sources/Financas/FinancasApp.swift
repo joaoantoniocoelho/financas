@@ -44,7 +44,7 @@ final class MainWindowController: NSObject, ObservableObject, NSWindowDelegate {
                 .frame(minWidth: 960, minHeight: 620)
             let hostingController = NSHostingController(rootView: content)
             let window = NSWindow(contentViewController: hostingController)
-            window.title = "Finanças"
+            window.title = "Tostão"
             window.setContentSize(NSSize(width: 1120, height: 720))
             window.minSize = NSSize(width: 960, height: 620)
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
@@ -120,7 +120,7 @@ struct FinancasApp: App {
             .tint(AppBrand.accentInk)
         } label: {
             Image(nsImage: AppBrand.menuBarIcon)
-                .accessibilityLabel("Finanças")
+                .accessibilityLabel("Tostão")
         }
         .menuBarExtraStyle(.window)
     }

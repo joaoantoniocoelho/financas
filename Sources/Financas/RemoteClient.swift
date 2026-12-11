@@ -94,7 +94,7 @@ struct RemoteClient {
 
     /// Replaces everything on the server with this database file. The server backs up first.
     @discardableResult func importDatabase(_ file: Data) async throws -> Int64 {
-        guard SnapshotFormat.looksLikeDatabase(file) else { throw RemoteError.rejected("Esse arquivo não parece ser um backup do Finanças.") }
+        guard SnapshotFormat.looksLikeDatabase(file) else { throw RemoteError.rejected("Esse arquivo não parece ser um backup do Tostão.") }
         var request = request("v1/import", method: "POST")
         request.httpBody = file
         request.setValue(SnapshotFormat.contentType, forHTTPHeaderField: "Content-Type")

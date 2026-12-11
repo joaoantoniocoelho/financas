@@ -6,8 +6,10 @@
   <key>CFBundleIdentifier</key><string>local.financas.app</string>
   <key>CFBundleIconFile</key><string>AppIcon.icns</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleName</key><string>Finanças</string>
+  <key>CFBundleName</key><string>Tostão</string>
   <key>CFBundlePackageType</key><string>APPL</string>
+  <key>NSMicrophoneUsageDescription</key><string>Para você falar com o Tostão em vez de escrever.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Para transformar em texto o que você diz ao Tostão.</string>
   <key>CFBundleShortVersionString</key><string>1.3.1</string>
   <key>CFBundleVersion</key><string>5</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>

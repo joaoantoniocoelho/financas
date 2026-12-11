@@ -143,6 +143,12 @@ final class ChatModelTests: XCTestCase {
         }
         XCTFail("the condition never became true")
     }
+
+    func testDictationAddsWhatWasSaidAfterWhatWasWritten() {
+        XCTAssertEqual(Dictation.merged(base: "", spoken: " gastei 40 no mercado "), "gastei 40 no mercado")
+        XCTAssertEqual(Dictation.merged(base: "ontem ", spoken: "gastei 40"), "ontem gastei 40")
+        XCTAssertEqual(Dictation.merged(base: "ontem", spoken: ""), "ontem")
+    }
 }
 
 /// Stands in for the server and for time: waiting takes no time at all, it only moves the clock.

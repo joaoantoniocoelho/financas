@@ -9,8 +9,6 @@ struct ExpensesView: View {
     @State private var editingRecurring: RecurringExpense?
     @State private var filter: ExpenseFilter = .all
     @State private var outflowGrouping: OutflowGrouping = .date
-    @State private var confirmInvoice = false
-    @State private var showingPrepayment = false
     @State private var showingInvoice = false
     var mode:Mode = .fixed
 
@@ -54,29 +52,18 @@ struct ExpensesView: View {
             .sheet(item:$editing){ExpenseEditor(item:$0)}
             .sheet(isPresented:$showingInvoice){InvoiceSheet()}
             .sheet(item:$editingRecurring){RecurringEditor(item:$0,addToCurrentMonth:true)}
-            .confirmationDialog("quitar a fatura?",isPresented:$confirmInvoice,titleVisibility:.visible){Button("marcar lançamentos como pagos"){store.payInvoice()}.pointerCursor();Button("cancelar",role:.cancel){}.pointerCursor()} message:{Text("todos os gastos em “na fatura” passarão para “pago”. nenhuma nova despesa será criada.")}
-            .sheet(isPresented:$showingPrepayment) {
-                InvoicePrepaymentEditor(maximum: store.totals.invoice, initialAmount: store.totals.invoice) { value in
-                    store.prepayInvoice(amount: value)
-                }
-            }
         } else { EmptyMonthView() }
     }
 
     private func content(_ month: BudgetMonth) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                title(month).entrance(0)
+                hero(month).entrance(0)
                 ChipPicker(selection: $filter, options: ExpenseFilter.allCases, title: \.rawValue).entrance(1)
-                totalCard.entrance(2)
-                if !compact { expenseSummary.entrance(2) }
                 if filtered.isEmpty {
-                    Text(filter == .all
-                         ? (mode == .fixed ? "nada por aqui. toque em + e eu repito esse gasto todo mês." : "nada por aqui. toque em + e eu anoto a saída para você.")
-                         : "nenhum lançamento \(filter.rawValue) por aqui.")
-                        .font(AppFont.body).foregroundStyle(AppBrand.inkSecondary)
-                        .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-                        .tile(cornerRadius: 24)
+                    EmptyNote(filter == .all
+                              ? (mode == .fixed ? "nenhum gasto fixo neste mês." : "nenhuma saída neste mês.")
+                              : "nenhum lançamento \(filter.rawValue) por aqui.")
                 }
                 if mode == .outflows && outflowGrouping == .date {
                     ForEach(Array(dateGroups.enumerated()), id: \.element.id) { index, group in
@@ -94,32 +81,31 @@ struct ExpensesView: View {
         }
     }
 
-    private func title(_ month: BudgetMonth) -> some View {
-        ScreenTitle(title: mode == .fixed ? "gastos fixos" : "saídas", subtitle: mode == .fixed ? "suas contas de todo mês." : "o que saiu da conta este mês.") {
-            if mode == .fixed {
-                Button("novo gasto fixo") { newRecurring() }.brandAction()
-                GlassIconButton(title: "sincronizar recorrentes", systemImage: "arrow.triangle.2.circlepath") { store.syncRecurring() }
-            } else {
-                Button("nova saída") { newOutflow(month) }.brandAction()
-                Menu {
-                    Picker("agrupar por", selection: $outflowGrouping) {
-                        ForEach(OutflowGrouping.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text("por \(outflowGrouping.rawValue)")
-                        Image(systemName: "chevron.down").font(.system(size: 11, weight: .medium))
-                    }
-                    .font(AppFont.control)
-                    .foregroundStyle(AppBrand.ink)
-                    .padding(.horizontal, 18)
-                    .frame(minHeight: 44)
-                    .glass(Capsule())
+    /// The headline follows the status filter; the stats always break down the whole month.
+    private func hero(_ month: BudgetMonth) -> some View {
+        ScreenHero(label: totalTitle, primary: mode == .fixed ? ("novo gasto fixo", newRecurring) : ("nova saída", { newOutflow(month) })) {
+            AnimatedMoney(value: filtered.reduce(0) { $0 + $1.amount }, hidden: hideAmounts)
+        } details: {
+            HStack(alignment: .top, spacing: 28) {
+                HeroStat(title: "pago", value: total([.paid, .prepaid]))
+                HeroStat(title: "pendente", value: total([.pending]))
+                HeroStat(title: "na fatura", value: total([.invoice]))
+            }
+            .padding(.top, 10)
+        } actions: {
+            if mode == .outflows {
+                Picker("agrupar por", selection: $outflowGrouping) {
+                    ForEach(OutflowGrouping.allCases) { Text("por \($0.rawValue)").tag($0) }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("agrupar por \(outflowGrouping.rawValue)")
+                Divider()
+            }
+            Button { showingInvoice = true } label: { Label("fatura do cartão", systemImage: "creditcard") }
+                .disabled(store.totals.invoice == 0)
+            if mode == .fixed {
+                Button { store.syncRecurring() } label: { Label("sincronizar recorrentes", systemImage: "arrow.triangle.2.circlepath") }
             }
         }
+        .animation(.snappy(duration: 0.25), value: filter)
     }
 
     private func newRecurring() { editingRecurring=RecurringExpense(id:0,description:"",category:"Outros",amount:0,dueDay:nil,paymentMethod:.pix,notes:"",active:true) }
@@ -129,29 +115,6 @@ struct ExpensesView: View {
         modeExpenses.filter { statuses.contains($0.status) }.reduce(0) { $0 + $1.amount }
     }
 
-    private var totalCard: some View {
-        HeroMetric(label: totalTitle) {
-            AnimatedMoney(value: filtered.reduce(0) { $0 + $1.amount }, hidden: hideAmounts)
-        } details: {
-            HStack(alignment: .top) {
-                HeroStat(title: "pago", value: total([.paid, .prepaid]))
-                Spacer(minLength: 8)
-                HeroStat(title: "pendente", value: total([.pending]))
-                Spacer(minLength: 8)
-                Button { showingInvoice = true } label: {
-                    HeroStat(title: store.totals.invoice > 0 ? "na fatura ›" : "na fatura", value: total([.invoice]))
-                }
-                .buttonStyle(.plain)
-                .pointerCursor()
-                .disabled(store.totals.invoice == 0)
-                .accessibilityHint("abre o pagamento da fatura do cartão")
-            }
-            .padding(.top, 14)
-        }
-        .animation(.snappy(duration: 0.25), value: filter)
-    }
-
-    /// The headline follows the status filter; the stats always break down the whole month.
     private var totalTitle: String {
         switch filter {
         case .all: mode == .fixed ? "total fixo do mês" : "total de saídas"
@@ -159,21 +122,6 @@ struct ExpensesView: View {
         case .pending: "pendente"
         case .paid: "pago"
         }
-    }
-
-    /// The Mac's card bill actions, next to the month's other figures.
-    private var expenseSummary: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("fatura atual: \(AppFormat.money(store.totals.invoice, hidden: hideAmounts)) · pago antecipadamente: \(AppFormat.money(modeExpenses.filter { $0.status == .prepaid }.reduce(0) { $0 + $1.amount }, hidden: hideAmounts))")
-                .font(AppFont.caption).foregroundStyle(AppBrand.inkMuted)
-            HStack(spacing: 8) {
-                Button("antecipar pagamento") { showingPrepayment = true }.brandAction().disabled(store.totals.invoice == 0)
-                Button("marcar fatura como paga") { confirmInvoice=true }.brandAction().disabled(store.totals.invoice == 0)
-            }
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .tile(cornerRadius: 24)
     }
 
     /// Tapping opens the editor, which has every action. The Mac also keeps a menu beside the row,
@@ -213,7 +161,7 @@ struct ExpensesView: View {
     }
 }
 
-/// The card bill, reached from the "na fatura" figure. Settles it in full or prepays part of it.
+/// The card bill, reached from the screen's menu. Settles it in full or prepays part of it.
 private struct InvoiceSheet: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
@@ -257,41 +205,6 @@ private struct InvoiceSheet: View {
             Button("cancelar", role: .cancel) {}
         } message: { Text("todos os gastos em “na fatura” passarão para “pago”. nenhuma nova despesa será criada.") }
         .editorSheet("fatura do cartão", width: 380)
-    }
-}
-
-private struct InvoicePrepaymentEditor: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var amount: Double
-    let maximum: Double
-    let onConfirm: (Double) -> Void
-
-    init(maximum: Double, initialAmount: Double, onConfirm: @escaping (Double) -> Void) {
-        self.maximum = maximum
-        self.onConfirm = onConfirm
-        _amount = State(initialValue: initialAmount)
-    }
-
-    var body: some View {
-        BrandForm {
-            Text("você pode antecipar toda a fatura ou apenas uma parte.").foregroundStyle(AppBrand.inkSecondary)
-            DecimalField("valor da antecipação", value: $amount)
-            LabeledContent("restante da fatura", value: AppFormat.money(maximum))
-            #if os(macOS)
-            HStack {
-                Spacer()
-                Button("cancelar", role: .cancel) { dismiss() }.brandAction()
-                Button("antecipar", action: confirm).brandAction(.primary).disabled(!canConfirm)
-            }
-            #endif
-        }
-        .editorSheet("antecipar fatura", width: 380, saveTitle: "antecipar", saveEnabled: canConfirm, save: confirm)
-    }
-
-    private var canConfirm: Bool { amount > 0 && amount <= maximum + 0.005 }
-    private func confirm() {
-        onConfirm(amount)
-        dismiss()
     }
 }
 

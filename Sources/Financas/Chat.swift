@@ -50,6 +50,10 @@ enum ChatPolling {
     }
 }
 
+enum ChatSuggestions {
+    static let all = ["quanto sobrou este mês?", "o que vence esta semana?", "onde gastei mais?", "resuma meu mês"]
+}
+
 enum ChatText {
     /// With amounts hidden, a message keeps its words and loses its numbers.
     static func masked(_ text: String) -> String {

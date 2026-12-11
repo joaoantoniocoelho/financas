@@ -39,19 +39,17 @@ struct SettingsView: View {
     var body:some View {
         ScrollView {
             VStack(alignment:.leading,spacing:12) {
-                ScreenTitle(title:"configurações",subtitle:"ajuste o app do seu jeito.")
-                card("como posso te chamar?") {
-                    note("uso seu nome para cumprimentar você no resumo e na barra de menus.")
+                ScreenTitle(title:"configurações")
+                section("seu nome",note:"uso seu nome para cumprimentar você no resumo e na barra de menus.") {
                     TextField("seu nome",text:$userName,prompt:Text(Concierge.displayName(stored:"") ?? "seu nome"))
-                        .brandField()
+                        .rowField()
                         #if os(iOS)
                         .textContentType(.givenName)
                         #endif
                 }
-                card("gastos recorrentes.") {
-                    Button("nova recorrência") { newRecurring() }.brandAction()
+                section("gastos recorrentes",note:"o que se repete todo mês. pausar um deles o deixa fora dos próximos meses.") {
                     ForEach(groupedRecurring) { group in
-                        Text(group.category.display).font(AppFont.eyebrow).foregroundStyle(AppBrand.inkMuted).padding(.top,8)
+                        Text(group.category.display).font(AppFont.eyebrow).foregroundStyle(AppBrand.inkMuted).padding(.top,14).padding(.bottom,2)
                         ForEach(group.items) { item in
                             EntryRow(
                                 title:item.description,
@@ -60,45 +58,47 @@ struct SettingsView: View {
                                 status:StatusMark(text:item.active ? "ativo" : "pausado",progress:item.active ? .done : .open),
                                 action:{ editing=item }
                             ) {
-                                CompactActionMenu{CompactMenuItem("editar"){editing=item};CompactMenuItem(item.active ? "desativar":"ativar"){var copy=item;copy.active.toggle();store.save(copy)};CompactMenuItem("excluir",role:.destructive){store.delete(item)}}
+                                if !compact { CompactActionMenu{CompactMenuItem("editar"){editing=item};CompactMenuItem(item.active ? "desativar":"ativar"){var copy=item;copy.active.toggle();store.save(copy)};CompactMenuItem("excluir",role:.destructive){store.delete(item)}} }
                             }
-                            if item.id != group.items.last?.id { Rectangle().fill(AppBrand.line).frame(height:0.5) }
+                            RowDivider()
                         }
                     }
+                    ActionRow(title:"nova recorrência",systemImage:"plus",action:newRecurring)
                 }
-                card("meta de investimento.") {
-                    note("valor planejado para investir todo mês. aparece como “meta do mês” em investimentos e é descontado do orçamento de gastos variáveis.")
+                section("meta de investimento",note:"valor planejado para investir todo mês. aparece como “meta do mês” em investimentos e é descontado do orçamento de gastos variáveis.") {
                     // Shown once loaded: on iPhone the field reads its value only when it appears.
                     if let goal = investmentGoal {
-                        HStack(spacing:8) {
-                            DecimalField("meta mensal",value:Binding(get:{goal},set:{investmentGoal=$0})).brandField()
+                        HStack(spacing:12) {
+                            DecimalField("meta mensal",value:Binding(get:{goal},set:{investmentGoal=$0})).rowField()
                             Button("salvar") { store.saveMonthlyInvestmentGoal(goal) }
-                                .brandAction()
+                                .buttonStyle(.plain).pointerCursor()
+                                .font(AppFont.control).foregroundStyle(AppBrand.accentInk)
                                 .disabled(goal < 0 || goal == store.monthlyInvestmentGoal)
+                                .opacity(goal < 0 || goal == store.monthlyInvestmentGoal ? 0.35 : 1)
                         }
                     }
                 }
                 .onAppear { investmentGoal = store.monthlyInvestmentGoal }
-                serverCard
-                card("backup.") {
-                    note(store.isUsingServer ? "o backup é uma cópia completa dos dados. importar substitui tudo o que está no servidor, para todos os aparelhos." : "o backup é uma cópia completa do arquivo SQLite. importar substitui todos os dados atuais.")
-                    HStack(spacing:8) {
-                        Button("exportar",action:exportBackup).brandAction()
-                        Button("importar",action:importBackup).brandAction()
-                    }
+                serverSection
+                section("backup",note:store.isUsingServer ? "o backup é uma cópia completa dos dados. importar substitui tudo o que está no servidor, para todos os aparelhos." : "o backup é uma cópia completa do arquivo SQLite. importar substitui todos os dados atuais.") {
+                    ActionRow(title:"exportar backup",systemImage:"square.and.arrow.up",action:exportBackup)
+                    RowDivider()
+                    ActionRow(title:"importar backup",systemImage:"square.and.arrow.down",action:importBackup)
                 }
-                card("banco de dados.") {
-                    Text(store.database.url.path).font(.system(.caption,design:.monospaced)).foregroundStyle(AppBrand.inkMuted).textSelection(.enabled)
-                    #if os(macOS)
-                    Button("mostrar no finder"){NSWorkspace.shared.activateFileViewerSelecting([store.database.url])}.brandAction()
-                    #else
-                    note("no iPhone, o banco fica dentro do app. ele é mantido ao reinstalar pelo Xcode, mas é apagado se você remover o app. exporte backups com frequência.")
-                    #endif
+                #if os(macOS)
+                section("banco de dados") {
+                    Text(store.database.url.path).font(.system(.caption,design:.monospaced)).foregroundStyle(AppBrand.inkMuted).textSelection(.enabled).padding(.vertical,14)
+                    RowDivider()
+                    ActionRow(title:"mostrar no finder",systemImage:"folder") { NSWorkspace.shared.activateFileViewerSelecting([store.database.url]) }
                 }
+                #else
+                section("banco de dados",note:"no iPhone, o banco fica dentro do app. ele é mantido ao reinstalar pelo Xcode, mas é apagado se você remover o app. exporte backups com frequência.") {
+                    Text(store.database.url.lastPathComponent).font(.system(.caption,design:.monospaced)).foregroundStyle(AppBrand.inkMuted).padding(.vertical,14)
+                }
+                #endif
                 if store.selectedMonth != nil {
-                    card("zona de risco.") {
-                        note("excluir o mês atual e todos os seus lançamentos.")
-                        Button("excluir mês") { confirmDeleteMonth=true }.brandAction(.destructive)
+                    section("zona de risco") {
+                        ActionRow(title:"excluir mês",detail:"apaga o mês atual e todos os seus lançamentos.",systemImage:"trash",role:.destructive) { confirmDeleteMonth=true }
                     }
                 }
             }
@@ -132,46 +132,57 @@ struct SettingsView: View {
         .confirmationDialog("excluir o mês atual?",isPresented:$confirmDeleteMonth,titleVisibility:.visible){Button("excluir mês",role:.destructive){store.deleteCurrentMonth()}.pointerCursor();Button("cancelar",role:.cancel){}.pointerCursor()} message:{Text("esta ação não pode ser desfeita.")}
     }
 
-    private func card<Content:View>(_ title:String,@ViewBuilder content:() -> Content) -> some View {
+    /// A quiet title, the rows in one tile and, under them, what they mean.
+    private func section<Content:View>(_ title:String,note:String? = nil,@ViewBuilder content:() -> Content) -> some View {
         VStack(alignment:.leading,spacing:8) {
-            Text(title).font(AppFont.serif(22)).tracking(-0.3).foregroundStyle(AppBrand.ink)
-            content()
-        }
-        .padding(20)
-        .frame(maxWidth:.infinity,alignment:.leading)
-        .tile()
-    }
-
-    private func note(_ text:String) -> some View {
-        Text(text).font(AppFont.sans(15)).foregroundStyle(AppBrand.inkSecondary)
-    }
-
-    @ViewBuilder private var serverCard: some View {
-        card("servidor.") {
-            if store.isUsingServer {
-                note("os dados ficam no servidor e este aparelho mostra uma cópia. sem conexão, dá para consultar, mas não para lançar.")
-                StatusMark(text: serverStatusText, progress: store.serverStatus == .offline ? .open : .done)
-                Text(server.address).font(.system(.caption, design: .monospaced)).foregroundStyle(AppBrand.inkMuted).textSelection(.enabled)
-                HStack(spacing: 8) {
-                    Button("atualizar agora") { Task { await store.refreshFromServer() } }.brandAction()
-                    Button("desconectar") { store.disconnect() }.brandAction()
-                }
-                note("primeira vez? envie os dados que estavam neste aparelho para o servidor.")
-                Button(serverBusy ? "enviando…" : "enviar dados deste aparelho") { confirmUpload = true }
-                    .brandAction().disabled(serverBusy)
-            } else {
-                note("opcional. com um servidor, o iPhone, o Mac e seus agentes veem os mesmos dados. os dados deste aparelho continuam guardados aqui.")
-                TextField("endereço", text: $server.address, prompt: Text("financas.exemplo.com")).serverInput().brandField()
-                SecureField("chave deste aparelho", text: $server.clientKey).brandField()
-                TextField("cloudflare access: client id", text: $server.accessClientID).serverInput().brandField()
-                SecureField("cloudflare access: client secret", text: $server.accessClientSecret).brandField()
-                HStack(spacing: 8) {
-                    Button(serverBusy ? "conectando…" : "conectar") { connectServer() }
-                        .brandAction().disabled(serverBusy || !server.isComplete)
-                    Button("colar configuração") { pasteServerSettings() }.brandAction().disabled(serverBusy)
-                }
+            SectionTitle(title:title)
+            RowTile { content() }
+            if let note {
+                Text(note).font(AppFont.caption).foregroundStyle(AppBrand.inkMuted).padding(.horizontal,6)
             }
-            if let serverError { Text(serverError).font(AppFont.caption).foregroundStyle(AppBrand.error).lineLimit(4) }
+        }
+    }
+
+    @ViewBuilder private var serverSection: some View {
+        if store.isUsingServer {
+            section("servidor",note:"os dados ficam no servidor e este aparelho mostra uma cópia. sem conexão, dá para consultar, mas não para lançar.") {
+                VStack(alignment:.leading,spacing:4) {
+                    StatusMark(text: serverStatusText, progress: store.serverStatus == .offline ? .open : .done)
+                    Text(server.address).font(.system(.caption, design: .monospaced)).foregroundStyle(AppBrand.inkMuted).textSelection(.enabled)
+                }
+                .padding(.vertical,14)
+                RowDivider()
+                ActionRow(title:"atualizar agora",systemImage:"arrow.clockwise") { Task { await store.refreshFromServer() } }
+                RowDivider()
+                ActionRow(title:serverBusy ? "enviando…" : "enviar dados deste aparelho",detail:"só na primeira vez: troca o que está no servidor pelos dados daqui.",systemImage:"arrow.up") { confirmUpload = true }
+                    .disabled(serverBusy)
+                RowDivider()
+                ActionRow(title:"desconectar",systemImage:"xmark") { store.disconnect() }
+                serverErrorRow
+            }
+        } else {
+            section("servidor",note:"opcional. com um servidor, o iPhone, o Mac e seus agentes veem os mesmos dados. os dados deste aparelho continuam guardados aqui.") {
+                TextField("endereço", text: $server.address, prompt: Text("financas.exemplo.com")).serverInput().rowField()
+                RowDivider()
+                SecureField("chave deste aparelho", text: $server.clientKey).rowField()
+                RowDivider()
+                TextField("cloudflare access: client id", text: $server.accessClientID).serverInput().rowField()
+                RowDivider()
+                SecureField("cloudflare access: client secret", text: $server.accessClientSecret).rowField()
+                RowDivider()
+                ActionRow(title:"colar configuração",systemImage:"doc.on.clipboard",action:pasteServerSettings).disabled(serverBusy)
+                RowDivider()
+                ActionRow(title:serverBusy ? "conectando…" : "conectar",systemImage:"arrow.right",action:connectServer)
+                    .disabled(serverBusy || !server.isComplete)
+                serverErrorRow
+            }
+        }
+    }
+
+    @ViewBuilder private var serverErrorRow: some View {
+        if let serverError {
+            RowDivider()
+            Text(serverError).font(AppFont.caption).foregroundStyle(AppBrand.error).lineLimit(4).padding(.vertical,12)
         }
     }
 
@@ -255,6 +266,9 @@ struct RecurringEditor:View {
                 TextField("observação",text:$item.notes,axis:.vertical).lineLimit(2...4)
             }
             Section { Toggle("ativo",isOn:$item.active) }
+            if item.id != 0 {
+                DeleteSection(title:"excluir recorrência",message:"esta ação não pode ser desfeita.") { store.delete(item); dismiss() }
+            }
             FormNote(addToCurrentMonth ? "no mês atual, o lançamento será incluído como pendente. a mudança para “na fatura” é manual; as demais formas serão pagas e descontadas do saldo." : "alterações na recorrência valem para novos meses. use “sincronizar recorrentes” em gastos para incluir novos itens no mês atual.")
             EditorButtons(saveEnabled:canSave,save:save)
         }
@@ -265,13 +279,11 @@ struct RecurringEditor:View {
 }
 
 private extension View {
-    /// A field inside a tile.
-    func brandField() -> some View {
+    /// A field that is a row of its own in a tile.
+    func rowField() -> some View {
         textFieldStyle(.plain)
-            .font(AppFont.sans(15))
-            .padding(.horizontal,14)
-            .frame(minHeight:44)
-            .tile(cornerRadius:14,fill:AppBrand.well)
+            .font(AppFont.body)
+            .frame(minHeight:56)
     }
 }
 

@@ -1,7 +1,8 @@
 <div align="center">
-  <img src="Resources/AppIcon.png" alt="Finanças icon: a serif lowercase f and an orange dot on a dark background" width="128" height="128">
-  <h1>Finanças</h1>
+  <img src="Resources/AppIcon.png" alt="Tostão, the app's agent: a furry orange square with two small eyes" width="128" height="128">
+  <h1>Tostão</h1>
   <p><strong>Your money, with clarity.</strong></p>
+  <p><sub>The app is named after its agent. The repository, the code and the server keep the name Finanças.</sub></p>
   <p>A native app to organize your month, track expenses, and plan what comes next.<br>No account. Your data stays on your Mac and iPhone, or on a server you run yourself.</p>
   <p>
     <img src="https://img.shields.io/badge/macOS-14%2B-184D3D?style=flat-square" alt="macOS 14 or later">
@@ -34,7 +35,7 @@
 
 ### Chat with your agent
 
-With the optional server and an agent behind it, you can write to the agent from inside the app: `gastei 40 no mercado no pix`, or `quanto sobrou este mês?`. On the iPhone, open the chat from the **+** button; on the Mac, from the bot in the lower-right corner of any main screen. The entry only appears when the app is connected to a server that has the chat configured.
+With the optional server and an agent behind it, you can write to the agent from inside the app: `gastei 40 no mercado no pix`, or `quanto sobrou este mês?`. The app is called **Tostão** on the home screen and in the Dock, after the agent. On the iPhone it opens on the agent: a greeting, the one thing worth knowing today, the month at a glance and the conversation, with **minhas finanças** to uncover the rest. The microphone beside the field turns speech into text with the system's recognizer for Brazilian Portuguese, on the device when the system supports it. From any other screen, the line at the bottom brings the agent back, with the add button beside it for recording by hand; the summary also offers a few questions one tap away. The Mac opens on the agent too: **tostão** is the first item of the sidebar, with the greeting, the month at a glance and the conversation in the window; on the other screens a line in the lower-right corner opens the conversation in a small panel without leaving them. All of it only appears when the app is connected to a server that has the chat configured; without one, the add button is what is left.
 
 A message goes to the Finanças server, which wakes the agent; the agent reads it, does what was asked through the same API every client uses, and answers. Each message starts a new run of the agent, so expect an answer in tens of seconds rather than at once. The app asks for it while the chat is open and, when it arrives, refreshes the data so a new expense shows up without leaving the screen. With amounts hidden, the numbers inside messages are hidden too. See [the chat in the server guide](docs/server.md#chat).
 
@@ -70,10 +71,10 @@ The script compiles the production version, includes the icon, and creates a loc
 ./scripts/build-app.sh
 ```
 
-The result is at **`dist/Financas.app`**. To open it:
+The result is at **`dist/Tostão.app`**. To open it:
 
 ```bash
-open dist/Financas.app
+open dist/Tostão.app
 ```
 
 To build only the executable:
@@ -86,9 +87,9 @@ It will be at `.build/release/Financas`. Distribution to other Macs requires pro
 
 ## iPhone
 
-The same sources also build an iOS app from `iOS/Financas.xcodeproj`. It shares every screen with the Mac, arranged for a phone: a floating glass capsule with four tabs (Summary, Expenses, Income, Investments) and, beside it, an orange **+** button that records an outflow, an income, a fixed expense or an investment movement. Expenses switches between the month's outflows and fixed expenses. The month, the eye button and Settings are in the navigation bar, and forms open as glass bottom sheets.
+The same sources also build an iOS app from `iOS/Financas.xcodeproj`. It shares every screen with the Mac, arranged for a phone: the screens (Summary, Outflows, Fixed, Income, Investments) are named along the top and swipe sideways, each one opens with its main figure, and whatever the screen can do sits in one **…** menu beside it. At the bottom, a line opens the conversation with the agent and a **+** button records by hand: an outflow, an income, a fixed expense or an investment movement. The month, the eye button and Settings are in the navigation bar, and forms open as glass bottom sheets.
 
-A medium home screen widget, always dark, offers three shortcuts: **Resumo** opens the summary, and **Saída** and **Entrada** open the app straight into the matching form. It shows no amounts, so nothing about your money is visible on the home screen. The menu bar panel exists only on the Mac.
+The home screen widget, always dark, puts the agent first: in the medium size a line opens the conversation with Tostão and, under it, **Saída**, **Entrada** and **Resumo** open the app straight into the matching form or the summary; the small size is a single button into the conversation. It shows no amounts, so nothing about your money is visible on the home screen. The menu bar panel exists only on the Mac.
 
 ### Install from Xcode
 
@@ -114,7 +115,7 @@ By default the Mac and the iPhone keep separate databases; nothing is synced. To
 
 ### One database for every device
 
-To have the iPhone, the Mac and your agents see the same data, run the optional server and connect each device in **Settings → Servidor**. The database then lives on the server; each device shows a copy of it and sends its changes there. Without a connection you can still look, but not record. Disconnecting returns a device to its own local database, which is never touched while the server is in use. See [The Finanças server](docs/server.md).
+To have the iPhone, the Mac and your agents see the same data, run the optional server and connect each device in **Settings → Servidor**. The database then lives on the server; each device shows a copy of it and sends its changes there. Without a connection you can still look, but not record. Disconnecting returns a device to its own local database, which is never touched while the server is in use. See [The Finanças server](docs/server.md). To set the whole thing up again from nothing (server, apps, agent and chat), follow [AGENTS.md](AGENTS.md).
 
 ## How balances work
 

@@ -17,7 +17,7 @@ var targets: [Target] = [
 #if os(macOS)
 products.append(.executable(name: "Financas", targets: ["Financas"]))
 targets += [
-    .executableTarget(name: "Financas", dependencies: ["FinancasCore"], resources: [.copy("Fonts")]),
+    .executableTarget(name: "Financas", dependencies: ["FinancasCore"], resources: [.copy("Fonts"), .copy("Art")]),
     .testTarget(name: "FinancasTests", dependencies: ["Financas"])
 ]
 #endif

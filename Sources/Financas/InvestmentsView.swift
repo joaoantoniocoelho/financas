@@ -13,20 +13,14 @@ struct InvestmentsView:View {
         if let month=store.selectedMonth {
             ScrollView {
                 VStack(alignment:.leading,spacing:12) {
-                    ScreenTitle(title:"investimentos",subtitle:"seu dinheiro trabalhando por você.") {
-                        Button("nova movimentação") { newMovement(month) }.brandAction()
-                        Button("novo investimento") { newFund() }.brandAction()
-                    }
-                    .entrance(0)
-
-                    carousel.entrance(1)
+                    carousel(month).entrance(0)
 
                     // The foreign currency pages show only their balance; everything else is in reais.
                     if activePage == .reais {
                         EmergencyReserveCard(funds:store.emergencyReserveFunds,balance:store.emergencyReserveBalance,fixedExpenses:store.monthlyFixedExpenseBaseline,months:store.emergencyReserveMonths)
-                            .entrance(2)
-                        funds.entrance(3)
-                        movements(month).entrance(4)
+                            .entrance(1)
+                        funds.entrance(2)
+                        movements(month).entrance(3)
                     }
                 }
                 .screenColumn(compact:compact)
@@ -37,39 +31,40 @@ struct InvestmentsView:View {
     }
 
     @ViewBuilder private var funds:some View {
-        HStack(alignment:.firstTextBaseline) {
-            SectionTitle(title:"seus investimentos.")
+        SectionTitle(title:"seus investimentos") {
             if !store.investmentFunds.isEmpty {
                 NavigationLink { InvestmentFundsListView() } label: {
-                    Text("ver todos ›").font(AppFont.caption).foregroundStyle(AppBrand.inkSecondary).fixedSize()
+                    Text("ver todos ›").font(AppFont.sans(13,.medium,relativeTo:.caption)).foregroundStyle(AppBrand.inkSecondary).fixedSize()
                 }
                 .buttonStyle(.plain).pointerCursor()
             }
         }
         if store.realFunds.isEmpty {
-            EmptyCard("cadastre fundos, ações ou objetivos e eu acompanho os saldos para você.")
+            EmptyNote("cadastre fundos, ações ou objetivos e eu acompanho os saldos para você.")
         } else {
-            ForEach(store.realFunds.prefix(Self.previewCount)) { fund in
-                FundCard(fund:fund) { editingFund=fund } delete:{ deletingFund=fund }
+            let shown=Array(store.realFunds.prefix(Self.previewCount))
+            RowTile {
+                ForEach(shown) { fund in
+                    FundRow(fund:fund) { editingFund=fund } delete:{ deletingFund=fund }
+                    if fund.id != shown.last?.id { RowDivider() }
+                }
             }
         }
     }
 
     @ViewBuilder private func movements(_ month:BudgetMonth) -> some View {
-        SectionTitle(title:"movimentações de \(month.displayTitle).")
+        SectionTitle(title:"movimentações do mês")
         if store.investmentMovements.isEmpty {
-            EmptyCard("nenhum aporte este mês. quer registrar um? use nova movimentação e escolha o fundo.")
+            EmptyNote("nenhum aporte ou resgate neste mês.")
         } else {
-            VStack(spacing:0) {
+            RowTile {
                 ForEach(store.investmentMovements) { movement in
                     InvestmentMovementRow(movement:movement,fundName:store.investmentFunds.first(where:{$0.id == movement.fundID})?.name ?? "fundo") {
                         editing=movement
                     } delete:{ store.delete(movement) }
-                    if movement.id != store.investmentMovements.last?.id { Rectangle().fill(AppBrand.line).frame(height:0.5) }
+                    if movement.id != store.investmentMovements.last?.id { RowDivider() }
                 }
             }
-            .padding(.horizontal,16).padding(.vertical,2)
-            .tile(cornerRadius:24)
         }
     }
 
@@ -78,15 +73,15 @@ struct InvestmentsView:View {
     private var pages:[InvestmentPage] { [.reais] + store.foreignHoldings.map { .foreign($0.currency) } }
     private var activePage:InvestmentPage { page.flatMap { pages.contains($0) ? $0 : nil } ?? .reais }
 
-    @ViewBuilder private var carousel:some View {
+    @ViewBuilder private func carousel(_ month:BudgetMonth) -> some View {
         if pages.count == 1 {
-            reaisPage
+            reaisPage(month)
         } else {
             VStack(spacing:6) {
                 ScrollView(.horizontal,showsIndicators:false) {
                     HStack(alignment:.top,spacing:12) {
                         ForEach(pages) { page in
-                            pageView(page).containerRelativeFrame(.horizontal).id(page)
+                            pageView(page,month:month).containerRelativeFrame(.horizontal).id(page)
                         }
                     }
                     // Pages share the tallest one's height, so the cards line up while swiping.
@@ -101,9 +96,9 @@ struct InvestmentsView:View {
         }
     }
 
-    @ViewBuilder private func pageView(_ page:InvestmentPage) -> some View {
+    @ViewBuilder private func pageView(_ page:InvestmentPage,month:BudgetMonth) -> some View {
         switch page {
-        case .reais: reaisPage
+        case .reais: reaisPage(month)
         case .foreign(let currency):
             if let holding=store.foreignHoldings.first(where:{$0.currency == currency}) {
                 ForeignCurrencyCard(currency:currency,count:holding.funds.count,total:holding.total)
@@ -111,15 +106,18 @@ struct InvestmentsView:View {
         }
     }
 
-    private var reaisPage:some View {
-        HeroMetric(label:"valor investido") {
+    private func reaisPage(_ month:BudgetMonth) -> some View {
+        ScreenHero(label:"valor investido",primary:("nova movimentação",{ newMovement(month) })) {
             AnimatedMoney(value:store.totalInvested,hidden:hideAmounts)
         } details: {
-            HStack(spacing:32) {
+            HStack(alignment:.top,spacing:28) {
                 HeroStat(title:"meta do mês",value:store.totals.investmentsPlanned)
                 HeroStat(title:"aportado no mês",value:store.totals.investmentsActual)
             }
-            .padding(.top,14)
+            .padding(.top,10)
+        } actions: {
+            Button { newMovement(month) } label: { Label("nova movimentação",systemImage:"arrow.left.arrow.right") }
+            Button { newFund() } label: { Label("novo investimento",systemImage:"plus") }
         }
         .frame(maxHeight:.infinity,alignment:.top)
     }
@@ -135,18 +133,7 @@ struct InvestmentsView:View {
     private func newFund() { editingFund = .new }
 }
 
-private struct EmptyCard:View {
-    let text:String
-    init(_ text:String) { self.text=text }
-    var body:some View {
-        Text(text)
-            .font(AppFont.body).foregroundStyle(AppBrand.inkSecondary)
-            .padding(20).frame(maxWidth:.infinity,alignment:.leading)
-            .tile(cornerRadius:24)
-    }
-}
-
-/// Every investment, filterable by type. The stack is lazy, so long lists scroll smoothly.
+/// Every investment, filterable by type. The rows are lazy, so long lists scroll smoothly.
 struct InvestmentFundsListView:View {
     @EnvironmentObject private var store:AppStore
     @Environment(\.compactLayout) private var compact
@@ -166,11 +153,16 @@ struct InvestmentFundsListView:View {
                 FundFilterBar(filter:$filter,funds:store.investmentFunds)
                 FundTypeTotal(filter:activeFilter,funds:filteredFunds)
                 if filteredFunds.isEmpty {
-                    EmptyCard("cadastre fundos, ações, moeda estrangeira ou objetivos e eu acompanho os saldos para você.")
+                    EmptyNote("cadastre fundos, ações, moeda estrangeira ou objetivos e eu acompanho os saldos para você.")
                 } else {
-                    ForEach(filteredFunds) { fund in
-                        FundCard(fund:fund) { editingFund=fund } delete:{ deletingFund=fund }
+                    LazyVStack(spacing:0) {
+                        ForEach(filteredFunds) { fund in
+                            FundRow(fund:fund) { editingFund=fund } delete:{ deletingFund=fund }
+                            if fund.id != filteredFunds.last?.id { RowDivider() }
+                        }
                     }
+                    .padding(.horizontal,16).padding(.vertical,2)
+                    .tile(cornerRadius:24)
                 }
             }
             .screenColumn(compact:compact)
@@ -181,7 +173,7 @@ struct InvestmentFundsListView:View {
         .fundActions(editing:$editingFund,deleting:$deletingFund)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        .clearsTabBar()
+        .clearsAgentBar()
         #endif
     }
 }
@@ -283,7 +275,7 @@ private struct EmergencyReserveCard:View {
         VStack(alignment:.leading,spacing:10) {
             Text("reserva de emergência").font(AppFont.eyebrow).foregroundStyle(AppBrand.inkMuted)
             Text(fixedExpenses > 0 ? "\(months.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "pt_BR")))) meses" : "—")
-                .font(AppFont.serif(40,relativeTo:.largeTitle)).tracking(-0.8).foregroundStyle(AppBrand.ink)
+                .font(AppFont.serif(30,relativeTo:.title)).tracking(-0.5).foregroundStyle(AppBrand.ink)
             ProgressCells(value:fixedExpenses > 0 ? months : 0,total:6)
                 .accessibilityElement()
                 .accessibilityLabel("meta de seis meses: \(Int(min(months / 6,1) * 100))%")
@@ -296,36 +288,27 @@ private struct EmergencyReserveCard:View {
     }
 }
 
-private struct FundCard:View {
+private struct FundRow:View {
     @Environment(\.hideAmounts) private var hideAmounts
+    @Environment(\.compactLayout) private var compact
     let fund:InvestmentFund
     let edit:()->Void
     let delete:()->Void
 
+    /// Tapping opens the editor, which on the phone also deletes. The Mac keeps a menu beside the row.
     var body:some View {
-        let currency=fund.foreignCurrency
-        HStack(alignment:.top,spacing:8) {
-            Button(action:edit) {
-                VStack(alignment:.leading,spacing:4) {
-                    Text(fund.name).font(AppFont.sans(15,.medium)).foregroundStyle(AppBrand.ink).lineLimit(2)
-                    Text(AppFormat.money(fund.currentBalance,in:currency,hidden:hideAmounts)).font(AppFont.serif(24)).tracking(-0.3).foregroundStyle(AppBrand.ink).lineLimit(1).minimumScaleFactor(0.7)
-                    Text(detail(currency)).font(AppFont.caption).foregroundStyle(currency == nil ? AppBrand.inkMuted : AppBrand.inkSecondary)
+        EntryRow(title:fund.name,detail:detail,amount:AppFormat.money(fund.currentBalance,in:fund.foreignCurrency,hidden:hideAmounts),action:edit) {
+            if !compact {
+                CompactActionMenu {
+                    CompactMenuItem("editar", action: edit)
+                    CompactMenuItem("excluir", role: .destructive, action: delete)
                 }
-                .frame(maxWidth:.infinity,alignment:.leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PressableStyle()).pointerCursor()
-            CompactActionMenu {
-                CompactMenuItem("editar", action: edit)
-                CompactMenuItem("excluir", role: .destructive, action: delete)
             }
         }
-        .padding(18)
-        .tile(cornerRadius:24,fill:currency == nil ? AppBrand.tile : AppBrand.accentSoft)
     }
 
-    private func detail(_ currency:ForeignCurrency?) -> String {
-        if let currency { return "\(currency.name.display) · fora do total em reais" }
+    private var detail:String {
+        if let currency=fund.foreignCurrency { return "\(currency.name.display) · fora do total em reais" }
         return fund.isEmergencyReserve ? "\(fund.assetType.rawValue.display) · reserva" : fund.assetType.rawValue.display
     }
 }
@@ -354,6 +337,9 @@ struct InvestmentFundEditor:View {
             }
             FormNote(caption)
             if let error { FormNote(error,isError:true) }
+            if item.id != 0 {
+                DeleteSection(title:"excluir investimento",message:"o saldo deixa de contar no total investido. só é possível excluir investimentos sem movimentações.") { store.delete(item); dismiss() }
+            }
             EditorButtons(saveEnabled:canSave,save:save)
         }.editorSheet(item.id == 0 ? "novo investimento" : "editar investimento", width:460, saveEnabled:canSave, save:save)
     }
@@ -385,6 +371,7 @@ struct InvestmentFundEditor:View {
 
 private struct InvestmentMovementRow:View {
     @Environment(\.hideAmounts) private var hideAmounts
+    @Environment(\.compactLayout) private var compact
     let movement:InvestmentMovement
     let fundName:String
     let edit:()->Void
@@ -396,9 +383,11 @@ private struct InvestmentMovementRow:View {
             amount:"\(movement.kind == .contribution ? "+" : "−") \(AppFormat.money(movement.amount,hidden:hideAmounts))",
             action:edit
         ) {
-            CompactActionMenu {
-                CompactMenuItem("editar", action: edit)
-                CompactMenuItem("excluir", role: .destructive, action: delete)
+            if !compact {
+                CompactActionMenu {
+                    CompactMenuItem("editar", action: edit)
+                    CompactMenuItem("excluir", role: .destructive, action: delete)
+                }
             }
         }
     }
@@ -426,6 +415,9 @@ struct InvestmentMovementEditor:View {
             }
             Section { Toggle("já refletido no saldo da conta",isOn:Binding(get:{!item.balanceApplied},set:{item.balanceApplied = !$0})) }
             FormNote(item.kind == .contribution ? "o aporte será descontado do saldo atual da conta e somado ao fundo." : "o resgate será retirado do fundo e somado ao saldo atual da conta.")
+            if item.id != 0 {
+                DeleteSection(title:"excluir movimentação",message:"esta ação não pode ser desfeita.") { store.delete(item); dismiss() }
+            }
             EditorButtons(saveEnabled:canSave,save:save)
         }.editorSheet(item.id == 0 ? "nova movimentação" : "editar movimentação", width:460, saveEnabled:canSave, save:save)
     }

@@ -178,7 +178,13 @@ private struct GlassSurface<S: Shape>: ViewModifier {
         if reduceTransparency {
             content.background(tint ?? AppBrand.opaqueGlass, in: shape)
         } else if #available(macOS 26.0, iOS 26.0, *) {
+            #if os(macOS)
+            // On the Mac, glass applied to a view inside a scroll view is drawn over that view's
+            // own text and symbols. Behind the view, it leaves them alone.
+            content.background { Color.clear.glassEffect(style, in: shape) }
+            #else
             content.glassEffect(style, in: shape)
+            #endif
         } else {
             content
                 .background { fallback }
@@ -199,16 +205,36 @@ private struct GlassSurface<S: Shape>: ViewModifier {
     }
 }
 
+/// A light veil under a bar floating at the bottom, so what scrolls behind does not fight its
+/// glass. It grows toward the edge and never turns solid.
+struct BottomBlur: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        Group {
+            if reduceTransparency { Rectangle().fill(AppBrand.canvas) } else { Rectangle().fill(.ultraThinMaterial) }
+        }
+        .mask(LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .top, endPoint: .bottom))
+        .ignoresSafeArea(edges: .bottom)
+        .allowsHitTesting(false)
+    }
+}
+
 /// Lets neighboring glass shapes blend into each other, where the system offers that.
 struct GlassGroup<Content: View>: View {
     var spacing: CGFloat = 8
     @ViewBuilder let content: () -> Content
     var body: some View {
-        if #available(macOS 26.0, iOS 26.0, *) {
+        #if os(macOS)
+        // The Mac draws a container's glass over the text of the views inside it.
+        content()
+        #else
+        if #available(iOS 26.0, *) {
             GlassEffectContainer(spacing: spacing) { content() }
         } else {
             content()
         }
+        #endif
     }
 }
 
@@ -319,17 +345,27 @@ extension ScreenTitle where Actions == EmptyView {
     }
 }
 
-struct SectionTitle: View {
+/// The quiet line above a group of content. Screens have one loud thing, the hero; the rest whispers.
+struct SectionTitle<Trailing: View>: View {
     let title: String
     var caption: String?
+    @ViewBuilder var trailing: Trailing
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(AppFont.serif(22)).tracking(-0.3).foregroundStyle(AppBrand.ink)
-            if let caption { Text(caption).font(AppFont.caption).foregroundStyle(AppBrand.inkMuted) }
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title).font(AppFont.eyebrow).foregroundStyle(AppBrand.inkSecondary)
+            if let caption { Text(caption).font(AppFont.sans(12, relativeTo: .caption)).foregroundStyle(AppBrand.inkMuted).lineLimit(1) }
+            Spacer(minLength: 8)
+            trailing
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 4)
-        .padding(.top, 12)
+        .padding(.horizontal, 6)
+        .padding(.top, 14)
+    }
+}
+
+extension SectionTitle where Trailing == EmptyView {
+    init(title: String, caption: String? = nil) {
+        self.init(title: title, caption: caption) { EmptyView() }
     }
 }
 
@@ -351,7 +387,64 @@ struct HeroStat: View {
     }
 }
 
-/// The tile with the number that answers the screen's question. One per screen.
+/// What opens a main screen: the number that answers its question, straight on the canvas and
+/// larger than anything else. Whatever the screen can do sits beside it, in one menu; where
+/// there is room and no add button, the action used most also gets a pill.
+struct ScreenHero<Value: View, Details: View, Actions: View>: View {
+    @Environment(\.compactLayout) private var compact
+    let label: String
+    /// The screen's main action. Hidden on the phone, where the add button offers it.
+    var primary: (title: String, action: () -> Void)?
+    var showsMenu = true
+    @ViewBuilder let value: Value
+    @ViewBuilder let details: Details
+    @ViewBuilder let actions: Actions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .center, spacing: 8) {
+                Text(label).font(AppFont.eyebrow).foregroundStyle(AppBrand.inkMuted).contentTransition(.opacity)
+                Spacer(minLength: 8)
+                if let primary, !compact { Button(primary.title, action: primary.action).brandAction() }
+                if showsMenu { menu }
+            }
+            .frame(minHeight: 44)
+            value
+                .font(AppFont.serif(compact ? 52 : 60, relativeTo: .largeTitle))
+                .tracking(-1.2)
+                .lineLimit(1).minimumScaleFactor(0.5)
+                .foregroundStyle(AppBrand.ink)
+            details
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 6)
+        .padding(.bottom, 12)
+    }
+
+    private var menu: some View {
+        Menu { actions } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(AppBrand.ink)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+                .glass(Circle())
+        }
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .pointerCursor()
+        .accessibilityLabel("mais ações")
+    }
+}
+
+extension ScreenHero where Actions == EmptyView {
+    init(label: String, primary: (title: String, action: () -> Void)? = nil, @ViewBuilder value: () -> Value, @ViewBuilder details: () -> Details) {
+        self.init(label: label, primary: primary, showsMenu: false, value: value, details: details) { EmptyView() }
+    }
+}
+
+/// A tinted tile with a number of its own, for a figure that must not be read as part of the hero.
 struct HeroMetric<Value: View, Details: View>: View {
     let label: String
     var fill: Color = AppBrand.tile
@@ -374,29 +467,85 @@ struct HeroMetric<Value: View, Details: View>: View {
     }
 }
 
-/// A smaller tile: label, value and up to two supporting lines.
-struct StatTile: View {
+/// One figure in a list of figures: what it is on the left, how much on the right.
+struct FigureRow: View {
     @Environment(\.hideAmounts) private var hideAmounts
     let title: String
+    var detail: String?
     let value: Double
-    var lines: [String] = []
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(AppFont.eyebrow).foregroundStyle(AppBrand.inkMuted)
-            AnimatedMoney(value: value, hidden: hideAmounts)
-                .font(AppFont.serif(24)).tracking(-0.3)
-                .lineLimit(1).minimumScaleFactor(0.6)
-                .foregroundStyle(AppBrand.ink)
-            VStack(alignment: .leading, spacing: 1) {
-                ForEach(lines, id: \.self) { Text($0) }
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(AppFont.rowTitle).foregroundStyle(AppBrand.ink).lineLimit(1)
+                if let detail { Text(detail).font(AppFont.caption).foregroundStyle(AppBrand.inkMuted).lineLimit(1) }
             }
-            .font(AppFont.caption).foregroundStyle(AppBrand.inkMuted).lineLimit(1).minimumScaleFactor(0.8)
-            Spacer(minLength: 0)
+            Spacer(minLength: 8)
+            AnimatedMoney(value: value, hidden: hideAmounts)
+                .font(AppFont.rowTitle).monospacedDigit().foregroundStyle(AppBrand.ink).lineLimit(1).fixedSize()
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .tile()
+        .frame(minHeight: 60)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Rows in one tile. Put a `RowDivider` between them.
+struct RowTile<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) { content }
+            .padding(.horizontal, 16).padding(.vertical, 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .tile(cornerRadius: 24)
+    }
+}
+
+struct RowDivider: View {
+    var body: some View { Rectangle().fill(AppBrand.line).frame(height: 0.5) }
+}
+
+/// A row that does something when tapped: the quiet replacement for a pile of buttons.
+struct ActionRow: View {
+    let title: String
+    var detail: String?
+    var systemImage: String?
+    var role: ButtonRole?
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(role: role, action: action) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(AppFont.rowTitle).foregroundStyle(role == .destructive ? AppBrand.error : AppBrand.ink)
+                    if let detail { Text(detail).font(AppFont.caption).foregroundStyle(AppBrand.inkMuted) }
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 8)
+                if let systemImage {
+                    Image(systemName: systemImage).font(.system(size: 15, weight: .medium)).foregroundStyle(role == .destructive ? AppBrand.error : AppBrand.inkMuted)
+                }
+            }
+            .padding(.vertical, 10)
+            .frame(minHeight: 56)
+            .contentShape(Rectangle())
+            .opacity(isEnabled ? 1 : 0.35)
+        }
+        .buttonStyle(PressableStyle())
+        .pointerCursor()
+    }
+}
+
+/// A line of text in a tile, for when there is nothing to list yet.
+struct EmptyNote: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text)
+            .font(AppFont.body).foregroundStyle(AppBrand.inkSecondary)
+            .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+            .tile(cornerRadius: 24)
     }
 }
 
@@ -490,17 +639,13 @@ struct ListGroup<Item: Identifiable, Row: View>: View {
     var body: some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(title).font(AppFont.sans(14, .semibold, relativeTo: .subheadline)).foregroundStyle(AppBrand.ink)
-                    Spacer()
-                    if let total { Text(total).font(AppFont.sans(14, relativeTo: .subheadline)).monospacedDigit().foregroundStyle(AppBrand.inkMuted) }
+                SectionTitle(title: title) {
+                    if let total { Text(total).font(AppFont.sans(13, relativeTo: .caption)).monospacedDigit().foregroundStyle(AppBrand.inkMuted) }
                 }
-                .padding(.horizontal, 6)
-                .padding(.top, 10)
                 VStack(spacing: 0) {
                     ForEach(items) { item in
                         row(item)
-                        if item.id != items.last?.id { Rectangle().fill(AppBrand.line).frame(height: 0.5) }
+                        if item.id != items.last?.id { RowDivider() }
                     }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 2)
@@ -583,38 +728,6 @@ struct ChipPicker<Value: Hashable & Identifiable>: View {
     }
 }
 
-/// Two or three views of the same content, with a lens that slides to the current one.
-struct GlassSegments<Value: Hashable & Identifiable>: View {
-    @Binding var selection: Value
-    let options: [Value]
-    let title: (Value) -> String
-    @Namespace private var lens
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(options) { option in
-                let selected = option == selection
-                Button { withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) { selection = option } } label: {
-                    Text(title(option))
-                        .font(AppFont.sans(14, selected ? .semibold : .medium, relativeTo: .subheadline))
-                        .foregroundStyle(selected ? AppBrand.ink : AppBrand.inkSecondary)
-                        .frame(maxWidth: .infinity, minHeight: 38)
-                        .background {
-                            if selected { Capsule().fill(AppBrand.lens).matchedGeometryEffect(id: "lens", in: lens) }
-                        }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .pointerCursor()
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
-        }
-        .padding(4)
-        .glass(Capsule(), interactive: false)
-        .sensoryFeedback(.selection, trigger: selection)
-    }
-}
-
 /// The number at the top of a form, the first thing to fill in.
 struct MetricField: View {
     let title: String
@@ -678,32 +791,25 @@ struct BrandMark: View {
     }
 }
 
-/// The figure that stands for the agent: a small robot in the app's own ink and color, so it follows light and dark.
-struct BotFigure: View {
+/// Tostão, the person's finance agent, as he looks everywhere else: a furry orange square.
+struct Tostao: View {
+    private static let image: PlatformImage? = {
+        guard let url = AppResource.url("tostao", ext: "png", folder: "Art") else { return nil }
+        #if os(macOS)
+        return NSImage(contentsOf: url)
+        #else
+        return UIImage(contentsOfFile: url.path)
+        #endif
+    }()
+
     var body: some View {
-        Canvas { context, size in
-            // Drawn on a 24-unit square, centered in whatever room it is given.
-            let unit = min(size.width, size.height) / 24
-            let origin = CGPoint(x: (size.width - unit * 24) / 2, y: (size.height - unit * 24) / 2)
-            func box(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
-                CGRect(x: origin.x + x * unit, y: origin.y + y * unit, width: width * unit, height: height * unit)
-            }
-            func rounded(_ rect: CGRect, _ radius: CGFloat) -> Path {
-                Path(roundedRect: rect, cornerRadius: radius * unit, style: .continuous)
-            }
-            let ink = GraphicsContext.Shading.color(AppBrand.ink)
-            let accent = GraphicsContext.Shading.color(AppBrand.accent)
-            context.fill(rounded(box(11.25, 3.5, 1.5, 4), 0.75), with: ink)
-            context.fill(Path(ellipseIn: box(10.25, 1.25, 3.5, 3.5)), with: accent)
-            context.fill(rounded(box(1.25, 11.5, 2.25, 5), 1), with: ink)
-            context.fill(rounded(box(20.5, 11.5, 2.25, 5), 1), with: ink)
-            context.fill(rounded(box(4, 7, 16, 14), 4.5), with: ink)
-            context.fill(Path(ellipseIn: box(7.25, 11, 3.5, 3.5)), with: accent)
-            context.fill(Path(ellipseIn: box(13.25, 11, 3.5, 3.5)), with: accent)
-            context.fill(rounded(box(9.25, 16.75, 5.5, 1.25), 0.6), with: .color(AppBrand.canvas))
+        if let image = Self.image {
+            #if os(macOS)
+            Image(nsImage: image).resizable().scaledToFit().accessibilityHidden(true)
+            #else
+            Image(uiImage: image).resizable().scaledToFit().accessibilityHidden(true)
+            #endif
         }
-        .aspectRatio(1, contentMode: .fit)
-        .accessibilityHidden(true)
     }
 }
 
@@ -719,7 +825,7 @@ extension AppBrand {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "Finanças"
+        image.accessibilityDescription = "Tostão"
         return image
     }()
 }
