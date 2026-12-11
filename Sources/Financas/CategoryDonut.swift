@@ -69,7 +69,7 @@ struct CategoryDonut: View {
 
     var body: some View {
         let slices = slices
-        SectionTitle(title: "gastos por categoria.", caption: slices.isEmpty ? nil : "pagos, antecipados e na fatura")
+        SectionTitle(title: "gastos por categoria", caption: slices.isEmpty ? nil : "pagos, antecipados e na fatura")
         if slices.isEmpty {
             Text("quando você pagar algo, eu mostro aqui por categoria.")
                 .font(AppFont.body).foregroundStyle(AppBrand.inkSecondary)

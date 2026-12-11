@@ -290,8 +290,10 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Finanças";
+				INFOPLIST_KEY_CFBundleDisplayName = "Tostão";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.finance";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Para você falar com o Tostão em vez de escrever.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Para transformar em texto o que você diz ao Tostão.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -322,8 +324,10 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Finanças";
+				INFOPLIST_KEY_CFBundleDisplayName = "Tostão";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.finance";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Para você falar com o Tostão em vez de escrever.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Para transformar em texto o que você diz ao Tostão.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -352,7 +356,7 @@
 				DEVELOPMENT_TEAM = 37YKRAPM97;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = WidgetInfo.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Finanças";
+				INFOPLIST_KEY_CFBundleDisplayName = "Tostão";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -378,7 +382,7 @@
 				DEVELOPMENT_TEAM = 37YKRAPM97;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = WidgetInfo.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Finanças";
+				INFOPLIST_KEY_CFBundleDisplayName = "Tostão";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

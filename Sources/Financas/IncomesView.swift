@@ -10,13 +10,10 @@ struct IncomesView: View {
         if let month = store.selectedMonth {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    ScreenTitle(title: "entradas", subtitle: "o que entrou e o que ainda vem.") {
-                        Button("nova entrada") { newIncome(month) }.brandAction()
-                    }
-                    .entrance(0)
-                    totalCard.entrance(1)
-                    ListGroup(title: "entradas fixas", items: store.incomes.filter(\.isFixed)) { row($0) }.entrance(2)
-                    ListGroup(title: "entradas extras", items: store.incomes.filter { !$0.isFixed }) { row($0) }.entrance(3)
+                    hero(month).entrance(0)
+                    if store.incomes.isEmpty { EmptyNote("nenhuma entrada neste mês.") }
+                    ListGroup(title: "fixas", items: store.incomes.filter(\.isFixed)) { row($0) }.entrance(1)
+                    ListGroup(title: "extras", items: store.incomes.filter { !$0.isFixed }) { row($0) }.entrance(2)
                 }
                 .screenColumn(compact: compact)
             }
@@ -28,17 +25,17 @@ struct IncomesView: View {
         editing = Income(id: 0, monthID: month.id, date: .now, description: "", category: "Outros", amount: 0, expectedDay: nil, status: .pending, isFixed: false)
     }
 
-    private var totalCard: some View {
+    private func hero(_ month: BudgetMonth) -> some View {
         let received = store.incomes.filter { $0.status == .received }.reduce(0) { $0 + $1.amount }
         let pending = store.incomes.filter { $0.status == .pending }.reduce(0) { $0 + $1.amount }
-        return HeroMetric(label: "total do mês") {
+        return ScreenHero(label: "entradas do mês", primary: ("nova entrada", { newIncome(month) })) {
             AnimatedMoney(value: received + pending, hidden: hideAmounts)
         } details: {
-            HStack(spacing: 32) {
+            HStack(alignment: .top, spacing: 28) {
                 HeroStat(title: "recebido", value: received)
                 HeroStat(title: "a receber", value: pending)
             }
-            .padding(.top, 14)
+            .padding(.top, 10)
         }
     }
 
@@ -116,6 +113,29 @@ struct EditorButtons: View {
                 Button("salvar", action: save).keyboardShortcut(.defaultAction).disabled(!saveEnabled).brandAction(.primary)
             }
         }.padding(.top, 8)
+        #endif
+    }
+}
+
+/// The delete button that closes an editor on the phone, with its confirmation. The Mac keeps
+/// a menu beside each row instead.
+struct DeleteSection: View {
+    let title: String
+    let message: String
+    let delete: () -> Void
+    @State private var confirming = false
+
+    var body: some View {
+        #if os(iOS)
+        Section {
+            Button(title, role: .destructive) { confirming = true }
+                .frame(maxWidth: .infinity)
+                .foregroundStyle(AppBrand.error)
+                .confirmationDialog(title + "?", isPresented: $confirming, titleVisibility: .visible) {
+                    Button(title, role: .destructive, action: delete)
+                    Button("cancelar", role: .cancel) {}
+                } message: { Text(message) }
+        }
         #endif
     }
 }

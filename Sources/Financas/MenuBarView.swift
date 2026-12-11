@@ -60,7 +60,7 @@ struct MenuBarView: View {
                 quickActions(month)
             } else {
                 VStack(spacing: 6) {
-                    BotFigure().frame(width: 64, height: 64)
+                    Tostao().frame(width: 64, height: 64)
                     Text.titled("vamos começar", mark: "?").font(AppFont.serif(22)).foregroundStyle(AppBrand.ink)
                     Text("crie o primeiro mês e eu organizo o resto.").font(AppFont.caption).foregroundStyle(AppBrand.inkSecondary)
                 }
@@ -100,7 +100,7 @@ struct MenuBarView: View {
         HStack(spacing: MenuBarLayout.headerSpacing) {
             BrandMark().frame(width: MenuBarLayout.markSize, height: MenuBarLayout.markSize)
             VStack(alignment: .leading, spacing: MenuBarLayout.titleStackSpacing) {
-                Text.titled("finanças").font(AppFont.serif(MenuBarLayout.titleSize)).foregroundStyle(AppBrand.ink)
+                Text.titled("tostão").font(AppFont.serif(MenuBarLayout.titleSize)).foregroundStyle(AppBrand.ink)
                 Text(Concierge.greeting(name: Concierge.displayName(stored: userName))).font(AppFont.caption).foregroundStyle(AppBrand.inkMuted)
             }
             Spacer(minLength: 8)
@@ -224,7 +224,7 @@ struct MenuBarView: View {
         HStack(spacing: 8) {
             Button(action: openMainWindow) {
                 Label {
-                    Text("abrir finanças")
+                    Text("abrir o tostão")
                 } icon: {
                     BrandMark()
                         .frame(width: MenuBarLayout.footerIconSize, height: MenuBarLayout.footerIconSize)
@@ -241,7 +241,7 @@ struct MenuBarView: View {
                     store.createNextMonth()
                 }
                 Divider()
-                Button("encerrar finanças", systemImage: "power") {
+                Button("encerrar o tostão", systemImage: "power") {
                     NSApplication.shared.terminate(nil)
                 }
             } label: {
